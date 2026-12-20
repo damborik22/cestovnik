@@ -3,6 +3,7 @@ import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
+import { renderStats } from './stats.js';
 
 /* global L */
 
@@ -394,8 +395,7 @@ function renderList() {
   document.querySelectorAll('#seg-filter button').forEach((b) => {
     b.classList.toggle('active', b.dataset.filter === filter);
   });
-  const visited = places.filter((p) => p.status === 'visited').length;
-  $('#list-summary').textContent = t('summary', visited, places.length - visited);
+  renderStats($('#stats'), places, summary, getLang());
   const ul = $('#list-ul');
   if (!items.length) {
     ul.innerHTML = `<li class="empty">${t('list_empty')}</li>`;
@@ -422,6 +422,7 @@ function renderList() {
 function toggleList(show) {
   $('#list-panel').classList.toggle('hidden', !show);
   $('#btn-list').classList.toggle('active', show);
+  document.body.classList.toggle('listing', show);
   if (show) renderList();
 }
 
@@ -549,6 +550,35 @@ export async function initDiary(theMap, theBanner) {
 
   await refresh();
   repairThumbs();
+  backfillRegions();
+}
+
+// Places added without a Mapy.com key (or offline) have no region yet:
+// look a few up in the background so the stats can count them.
+let backfilling = false;
+async function backfillRegions() {
+  if (backfilling) return;
+  backfilling = true;
+  try {
+    const todo = places.filter((p) => !p.region && !p.regionChecked).slice(0, 20);
+    let changed = 0;
+    for (const p of todo) {
+      const geo = await reverseGeocode(p.lat, p.lon);
+      if (!geo.region && !geo.country) continue; // no key or offline: try again later
+      await store.putPlace({
+        ...p,
+        municipality: p.municipality || geo.municipality || null,
+        region: geo.region || null,
+        country: p.country || geo.country || null,
+        countryCode: p.countryCode || geo.countryCode || null,
+        regionChecked: true,
+      });
+      changed++;
+    }
+    if (changed) await refresh();
+  } finally {
+    backfilling = false;
+  }
 }
 
 // Rebuild previews that are missing (e.g. lost by an old iOS Safari bug).

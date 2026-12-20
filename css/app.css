@@ -489,3 +489,23 @@ body.picking .fab-stack { display: none; }
 .pre { white-space: pre-line; }
 #btn-check-photos { margin-top: 4px; }
 .pin-body i.dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+
+/* ---------- stats ---------- */
+
+.stat-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+.tile { background: rgba(127, 127, 127, 0.1); border-radius: 12px; padding: 10px 6px; text-align: center; }
+.tile b { display: block; font-size: 22px; color: var(--brand); }
+.tile b small { font-size: 13px; color: var(--muted); font-weight: 400; }
+.tile span { font-size: 12px; color: var(--muted); }
+.stat-more { margin-bottom: 12px; }
+.stat-more summary { color: var(--brand); font-weight: 600; cursor: pointer; padding: 4px 0; }
+.stat-more h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); font-weight: 600; }
+.stat-more p { margin: 0; }
+.regs { display: flex; flex-wrap: wrap; gap: 6px; }
+.reg { font-size: 13px; padding: 4px 9px; border-radius: 10px; background: rgba(127, 127, 127, 0.12); color: var(--muted); }
+.reg.on { background: #1e6fd9; color: #fff; }
+.years { display: grid; gap: 4px; }
+.yr { display: grid; grid-template-columns: 44px 1fr 28px; align-items: center; gap: 8px; font-size: 13px; }
+.yr i { display: block; height: 8px; border-radius: 4px; background: #1e6fd9; }
+.yr b { text-align: right; }
+body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings { display: none; }
