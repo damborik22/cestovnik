@@ -337,7 +337,7 @@ export async function setThumb(id, thumb) {
     const r = s.get(id);
     r.onsuccess = () => {
       if (!r.result) return;
-      const { needsThumb, ...rec } = r.result;
+      const { needsThumb, thumb: oldBlob, ...rec } = r.result;
       s.put({ ...rec, thumbData, ...(thumbData ? {} : { needsThumb: true }) });
     };
     await done(tx);
