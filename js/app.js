@@ -3,11 +3,12 @@ import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
 import { initDiary, rerender, reload, checkPhotos, addFromIdea } from './diary.js';
+import { initBulk } from './bulk.js';
 import { initPoi, CATEGORIES, enabledCategories, setCategories } from './poi.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.7.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -44,7 +45,7 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && sheet.id !== 'sheet-edit') closeSheets(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && sheet.id !== 'sheet-edit' && sheet.id !== 'sheet-bulk') closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 
@@ -339,6 +340,7 @@ $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
 initPoi(map, addFromIdea, banner);
+initBulk(banner, reload);
 initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
 
 backupOverdue().then((due) => { if (due && settings.mapyKey) banner(t('backup_reminder'), 6000); }).catch(() => {});

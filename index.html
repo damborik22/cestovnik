@@ -115,6 +115,15 @@
       </div>
 
       <div class="field">
+        <span data-i18n="bulk_title">Import starých výletů z fotek</span>
+        <small data-i18n="bulk_info">Vyber hodně fotek najednou (třeba celé album). Fotky z jednoho dne a místa se spojí do jednoho místa a před uložením je zkontroluješ.</small>
+        <label class="btn-secondary">
+          <span>📷 <span data-i18n="bulk_pick">Vybrat fotky</span></span>
+          <input id="bulk-input" type="file" accept="image/*" multiple hidden>
+        </label>
+      </div>
+
+      <div class="field">
         <span data-i18n="offline_map">Offline mapa</span>
         <small id="offline-info"></small>
         <div class="row-actions">
@@ -157,6 +166,32 @@
         <button id="btn-detail-edit" class="btn-primary" data-i18n="edit">Upravit</button>
       </div>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
+  <!-- Bulk import review -->
+  <div id="sheet-bulk" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="bulk_title">Import starých výletů z fotek</h2>
+      <p id="bulk-summary" class="muted"></p>
+      <div class="field">
+        <span data-i18n="bulk_keep">Fotky uložit u každého místa (v plné velikosti)</span>
+        <div class="seg" id="seg-bulk-keep">
+          <button data-keep="0" data-i18n="bulk_keep_0">Žádné</button>
+          <button data-keep="1">1</button>
+          <button data-keep="3">3</button>
+          <button data-keep="all" data-i18n="bulk_keep_all">Všechny</button>
+        </div>
+        <small id="bulk-size"></small>
+      </div>
+      <div class="bulk-tools">
+        <button id="btn-bulk-all" type="button" class="btn-mini" data-i18n="bulk_all">Vybrat vše</button>
+        <button id="btn-bulk-none" type="button" class="btn-mini" data-i18n="bulk_none">Zrušit výběr</button>
+      </div>
+      <ul id="bulk-list"></ul>
+      <div id="bulk-progress" class="hidden"><progress max="1" value="0"></progress><span></span></div>
+      <button id="btn-bulk-import" class="btn-primary" data-i18n="bulk_import">Importovat vybraná místa</button>
+      <button id="btn-bulk-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
     </div>
   </div>
 

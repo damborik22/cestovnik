@@ -129,6 +129,13 @@ export async function makeThumb(blob) {
 // Returns { meta, file }: meta is the photo record for store.addPhoto (with its
 // id already set, so a retried save can't duplicate it), file is the original.
 // The original is read into memory only when it is saved.
+// Date and position only (fast: reads just the start of the file).
+export async function readPhotoInfo(file) {
+  let exif = null;
+  try { exif = readExif(await file.slice(0, 256 * 1024).arrayBuffer()); } catch { /* no EXIF */ }
+  return { takenAt: exifDateToIso(exif?.dateTime), lat: exif?.lat ?? null, lon: exif?.lon ?? null };
+}
+
 export async function importPhoto(file) {
   let exif = null;
   try {
