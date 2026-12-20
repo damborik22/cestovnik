@@ -182,7 +182,17 @@ function renderDraftPhotos() {
   const grid = $('#edit-photos');
   grid.innerHTML = draftPhotos.map((ph, i) => ph.removed ? '' : `
     <div class="ph"><img src="${tracked(draftUrls, ph.thumb)}" alt="">
+      ${ph.isNew && ph.meta && ph.meta.lat == null ? `<span class="no-gps" title="${t('no_gps_badge')}">⚠︎ GPS</span>` : ''}
       <button class="ph-del" data-i="${i}" aria-label="${t('remove')}">✕</button></div>`).join('');
+  // warn when newly added photos carry no position
+  const fresh = draftPhotos.filter((ph) => ph.isNew && !ph.removed && ph.meta);
+  const missing = fresh.filter((ph) => ph.meta.lat == null).length;
+  const warn = $('#edit-gps-warn');
+  warn.classList.toggle('hidden', !missing);
+  if (missing) {
+    warn.textContent = (missing === fresh.length ? t('gps_none', missing) : t('gps_some', missing, fresh.length))
+      + ' ' + t('gps_tip');
+  }
   grid.querySelectorAll('.ph-del').forEach((b) => b.addEventListener('click', () => {
     draftPhotos[Number(b.dataset.i)].removed = true;
     renderDraftPhotos();
@@ -338,8 +348,7 @@ async function addFromPhotos(files) {
   const withGps = recs.find((r) => r.meta.lat != null);
   const c = withGps ? { lat: withGps.meta.lat, lng: withGps.meta.lon } : map.getCenter();
   const date = recs.map((r) => r.meta.takenAt).filter(Boolean).sort()[0];
-  if (!withGps) banner(t('no_photo_gps'), 5000);
-  else map.setView([c.lat, c.lng], Math.max(map.getZoom(), 13));
+  if (withGps) map.setView([c.lat, c.lng], Math.max(map.getZoom(), 13));
   await newPlaceAt(c.lat, c.lng, { date: date ? date.slice(0, 10) : today() }, recs);
 }
 
