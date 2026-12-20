@@ -36,6 +36,7 @@ the new version.
 | `js/diary.js` | Pins, place detail and editor, photo viewer, list, search |
 | `js/store.js` | IndexedDB: places and photos (the only storage module) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
+| `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
 | `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |

@@ -106,7 +106,7 @@ function loadImage(blob) {
   });
 }
 
-async function makeThumb(blob) {
+export async function makeThumb(blob) {
   // the browser applies the EXIF rotation when decoding
   let img = await loadImage(blob);
   const w = img.naturalWidth;

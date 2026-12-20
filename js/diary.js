@@ -1,7 +1,7 @@
 // The travel diary: pins, place detail, editor, photo viewer, list and search.
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
-import { importPhoto } from './photos.js';
+import { importPhoto, makeThumb } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
 
 /* global L */
@@ -548,6 +548,35 @@ export async function initDiary(theMap, theBanner) {
   }));
 
   await refresh();
+  repairThumbs();
+}
+
+// Rebuild previews that are missing (e.g. lost by an old iOS Safari bug).
+let repairing = false;
+async function repairThumbs() {
+  if (repairing) return;
+  repairing = true;
+  try {
+    const ids = await store.photosNeedingThumb();
+    let fixed = 0;
+    for (const id of ids) {
+      const blob = await store.getOriginal(id);
+      if (!blob) continue;
+      try {
+        const { thumb } = await makeThumb(blob);
+        if (thumb) { await store.setThumb(id, thumb); fixed++; }
+      } catch (e) {
+        console.warn('cannot rebuild preview', id, e);
+      }
+    }
+    if (fixed) await refresh();
+  } finally {
+    repairing = false;
+  }
+}
+
+export function reload() {
+  return refresh();
 }
 
 export function rerender() {

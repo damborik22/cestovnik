@@ -2,9 +2,10 @@
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
-import { initDiary, rerender } from './diary.js';
+import { initDiary, rerender, reload } from './diary.js';
+import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.3.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -98,7 +99,97 @@ function renderLangSeg() {
   });
 }
 
+function renderBackupInfo() {
+  const last = lastBackup();
+  $('#backup-info').textContent = last
+    ? t('backup_last', new Date(last).toLocaleString(getLang() === 'cs' ? 'cs-CZ' : 'en-GB',
+      { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
+    : t('backup_never');
+}
+
+/* ---------------- backup ---------------- */
+
+let backupJob = null;
+
+function backupUi({ status, progress = null, share = null }) {
+  $('#backup-status').textContent = status;
+  const bar = $('#backup-progress');
+  bar.classList.toggle('hidden', progress === null);
+  if (progress !== null) bar.value = progress;
+  const btn = $('#btn-backup-share');
+  btn.classList.toggle('hidden', !share);
+  if (share) btn.textContent = share;
+}
+
+async function buildPart(i) {
+  const job = backupJob;
+  backupUi({ status: t('backup_building', i + 1, job.plan.parts, 0, '…'), progress: 0 });
+  job.file = await job.plan.build(i, (n, total) => {
+    backupUi({ status: t('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
+  });
+  job.index = i;
+  backupUi({
+    status: t('backup_ready', i + 1, job.plan.parts, formatBytes(job.file.size)),
+    share: t('backup_save', i + 1, job.plan.parts),
+  });
+}
+
+async function startBackup() {
+  openSheet('#sheet-backup');
+  try {
+    const plan = await prepareBackup();
+    if (!plan.placeCount) { backupUi({ status: t('backup_empty') }); return; }
+    backupJob = { plan, index: 0, file: null };
+    await buildPart(0);
+    $('#backup-status').textContent = t('backup_summary', plan.placeCount, plan.photoCount,
+      formatBytes(plan.bytes), plan.parts, plan.parts === 1 ? t('backup_parts_1') : t('backup_parts_n'))
+      + ' ' + $('#backup-status').textContent;
+  } catch (e) {
+    console.error(e);
+    backupUi({ status: t('save_failed', e.message || e) });
+  }
+}
+
+// The share sheet needs a fresh tap, so each part is saved by its own tap.
+$('#btn-backup-share').addEventListener('click', async () => {
+  const job = backupJob;
+  if (!job?.file) return;
+  const outcome = await shareFile(job.file);
+  if (outcome === 'cancelled') { backupUi({ status: t('backup_cancelled'), share: t('backup_save', job.index + 1, job.plan.parts) }); return; }
+  job.file = null;
+  if (job.index + 1 < job.plan.parts) {
+    await buildPart(job.index + 1);
+  } else {
+    markBackedUp(job.plan.exportedAt);
+    backupJob = null;
+    backupUi({ status: t('backup_done') });
+    renderBackupInfo();
+  }
+});
+
+$('#btn-backup-close').addEventListener('click', () => { backupJob = null; closeSheets(); });
+$('#btn-backup').addEventListener('click', startBackup);
+
+$('#restore-input').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  openSheet('#sheet-backup');
+  backupUi({ status: t('restoring', 0, '…'), progress: 0 });
+  try {
+    const r = await restoreBackup(files, (n, total) => backupUi({ status: t('restoring', n, total), progress: n / total }));
+    let msg = t('restore_done', r.places, r.photos, r.skipped);
+    if (r.errors.length) msg += '\n' + t('restore_errors', r.errors.slice(0, 3).join('; '));
+    backupUi({ status: msg });
+    await reload();
+  } catch (err) {
+    console.error(err);
+    backupUi({ status: t('save_failed', err.message || err) });
+  }
+});
+
 function openSettings() {
+  renderBackupInfo();
   $('#input-key').value = settings.mapyKey;
   renderLangSeg();
   renderStorageInfo();
@@ -128,6 +219,8 @@ $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
 initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
+
+backupOverdue().then((due) => { if (due && settings.mapyKey) banner(t('backup_reminder'), 6000); }).catch(() => {});
 
 if (!settings.mapyKey) {
   banner(t('no_key'), 6000);

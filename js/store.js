@@ -4,9 +4,13 @@
 // places:     { id, name, lat, lon, status: 'visited'|'wish', date, notes,
 //               municipality, region, country, countryCode, coverPhotoId,
 //               createdAt, updatedAt, deletedAt }
-// photos:     { id, placeId, thumb (small JPEG Blob or null), name, type, size,
+// photos:     { id, placeId, thumbData (small JPEG as ArrayBuffer or null), name, type, size,
 //               width, height, takenAt, lat, lon, createdAt, updatedAt, deletedAt }
 // photoData:  { id, data (ArrayBuffer of the ORIGINAL file, untouched), type }
+//
+// Binary data is stored as ArrayBuffers, never Blobs: iOS Safari can lose
+// Blobs kept in IndexedDB (they turn into unreadable "?" images). Callers
+// still get and give `thumb` as a Blob; the conversion happens here.
 //
 // Originals are kept apart from metadata so lists never load them, and they
 // map one-to-one onto a cloud table + file bucket later. Deletes are soft
@@ -45,7 +49,7 @@ function open() {
       };
       req.onerror = () => { dbPromise = null; reject(req.error); };
       req.onblocked = () => { dbPromise = null; reject(new Error('Database is blocked by another tab')); };
-    }).then(async (db) => { await migrateV1(db); return db; });
+    }).then(async (db) => { await migrateV1(db); await migrateThumbs(db); return db; });
   }
   return dbPromise;
 }
@@ -93,13 +97,54 @@ export function uuid() {
 async function migrateV1(db) {
   const photos = await reqP(db.transaction('photos').objectStore('photos').getAll());
   for (const p of photos.filter((x) => x.blob)) {
-    const data = await p.blob.arrayBuffer();
+    let data;
+    try {
+      data = await p.blob.arrayBuffer();
+    } catch (e) {
+      console.warn('original unreadable, keeping record', p.id, e);
+      continue;
+    }
     const { blob, ...meta } = p;
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
     tx.objectStore('photoData').put({ id: p.id, data, type: blob.type || p.type || 'image/jpeg' });
     tx.objectStore('photos').put({ ...meta, updatedAt: meta.updatedAt || meta.createdAt });
     await done(tx);
   }
+}
+
+// Thumbnails used to be Blobs. Convert them; ones iOS has lost get rebuilt
+// from the original later (needsThumb).
+async function migrateThumbs(db) {
+  const photos = await reqP(db.transaction('photos').objectStore('photos').getAll());
+  for (const p of photos.filter((x) => 'thumb' in x)) {
+    const { thumb, ...rec } = p;
+    rec.thumbData = null;
+    if (thumb) {
+      try {
+        rec.thumbData = await thumb.arrayBuffer();
+      } catch {
+        rec.needsThumb = true;
+      }
+    }
+    const tx = db.transaction('photos', 'readwrite');
+    tx.objectStore('photos').put(rec);
+    await done(tx);
+  }
+}
+
+// record as stored -> record as callers see it
+function fromDb(rec) {
+  if (!rec) return rec;
+  const { thumbData, ...out } = rec;
+  out.thumb = thumbData ? new Blob([thumbData], { type: 'image/jpeg' }) : null;
+  return out;
+}
+
+// record as callers give it -> record as stored (call BEFORE opening a transaction)
+async function toDb(meta) {
+  const { thumb, ...rec } = meta;
+  rec.thumbData = thumb ? await thumb.arrayBuffer() : (meta.thumbData || null);
+  return rec;
 }
 
 /* ---------------- places ---------------- */
@@ -142,7 +187,7 @@ export function deletePlace(id) {
     pr.onsuccess = () => { if (pr.result) places.put({ ...pr.result, deletedAt: t, updatedAt: t }); };
     const ph = photos.index('placeId').getAll(id);
     ph.onsuccess = () => ph.result.forEach((p) => {
-      photos.put({ ...p, thumb: null, deletedAt: t, updatedAt: t });
+      photos.put({ ...p, thumbData: null, deletedAt: t, updatedAt: t });
       data.delete(p.id);
     });
     await done(tx);
@@ -157,12 +202,12 @@ const byTaken = (a, b) => (a.takenAt || a.createdAt || '').localeCompare(b.taken
 export function photosFor(placeId) {
   return withDb(async (db) => {
     const list = await reqP(db.transaction('photos').objectStore('photos').index('placeId').getAll(placeId));
-    return list.filter(live).sort(byTaken);
+    return list.filter(live).sort(byTaken).map(fromDb);
   });
 }
 
 export function allPhotos() {
-  return withDb(async (db) => (await reqP(db.transaction('photos').objectStore('photos').getAll())).filter(live));
+  return withDb(async (db) => (await reqP(db.transaction('photos').objectStore('photos').getAll())).filter(live).map(fromDb));
 }
 
 // placeId -> { thumb, count } using the place's cover photo, else its earliest photo.
@@ -184,15 +229,15 @@ export async function photoSummary(places) {
 
 // meta: photo record without data; data: ArrayBuffer of the original file.
 // Both are written in one transaction, so a photo is never half-saved.
-export function addPhoto(meta, data) {
+export async function addPhoto(meta, data) {
+  const t = now();
+  const p = await toDb({ ...meta, id: meta.id || uuid(), createdAt: meta.createdAt || t, updatedAt: t, deletedAt: null });
   return withDb(async (db) => {
-    const t = now();
-    const p = { ...meta, id: meta.id || uuid(), createdAt: meta.createdAt || t, updatedAt: t, deletedAt: null };
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
     tx.objectStore('photoData').put({ id: p.id, data, type: p.type || 'image/jpeg' });
     tx.objectStore('photos').put(p);
     await done(tx);
-    return p;
+    return fromDb(p);
   });
 }
 
@@ -210,8 +255,72 @@ export function deletePhoto(id) {
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
     const photos = tx.objectStore('photos');
     const r = photos.get(id);
-    r.onsuccess = () => { if (r.result) photos.put({ ...r.result, thumb: null, deletedAt: t, updatedAt: t }); };
+    r.onsuccess = () => { if (r.result) photos.put({ ...r.result, thumbData: null, deletedAt: t, updatedAt: t }); };
     tx.objectStore('photoData').delete(id);
+    await done(tx);
+  });
+}
+
+/* ---------------- backup / sync helpers (keep timestamps, include deleted) ---------------- */
+
+export function everything() {
+  return withDb(async (db) => {
+    const tx = db.transaction(['places', 'photos']);
+    const [places, photos] = await Promise.all([
+      reqP(tx.objectStore('places').getAll()),
+      reqP(tx.objectStore('photos').getAll()),
+    ]);
+    return { places, photos: photos.map(fromDb) };
+  });
+}
+
+// { data: ArrayBuffer, type } of an original, or null.
+export function getPhotoData(id) {
+  return withDb(async (db) => (await reqP(db.transaction('photoData').objectStore('photoData').get(id))) || null);
+}
+
+export function getPlaceRaw(id) {
+  return withDb((db) => reqP(db.transaction('places').objectStore('places').get(id)));
+}
+
+export function getPhotoMeta(id) {
+  return withDb(async (db) => fromDb(await reqP(db.transaction('photos').objectStore('photos').get(id))));
+}
+
+// Raw write of a photo record (timestamps as given) and, if given, its original.
+export async function putPhoto(meta, data) {
+  const rec = await toDb(meta);
+  return withDb(async (db) => {
+    const tx = db.transaction(['photos', 'photoData'], 'readwrite');
+    tx.objectStore('photos').put(rec);
+    if (data) tx.objectStore('photoData').put({ id: meta.id, data, type: meta.type || 'image/jpeg' });
+    if (meta.deletedAt) tx.objectStore('photoData').delete(meta.id);
+    await done(tx);
+  });
+}
+
+export function hasPhotoData(id) {
+  return withDb(async (db) => (await reqP(db.transaction('photoData').objectStore('photoData').count(id))) > 0);
+}
+
+/* ---------------- thumbnail repair ---------------- */
+
+export function photosNeedingThumb() {
+  return withDb(async (db) => (await reqP(db.transaction('photos').objectStore('photos').getAll()))
+    .filter((p) => live(p) && (p.needsThumb || !p.thumbData)).map((p) => p.id));
+}
+
+export async function setThumb(id, thumb) {
+  const thumbData = thumb ? await thumb.arrayBuffer() : null;
+  return withDb(async (db) => {
+    const tx = db.transaction('photos', 'readwrite');
+    const s = tx.objectStore('photos');
+    const r = s.get(id);
+    r.onsuccess = () => {
+      if (!r.result) return;
+      const { needsThumb, ...rec } = r.result;
+      s.put({ ...rec, thumbData, ...(thumbData ? {} : { needsThumb: true }) });
+    };
     await done(tx);
   });
 }

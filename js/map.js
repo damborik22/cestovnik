@@ -18,6 +18,9 @@ function mapyLayer(mapset, key) {
     {
       minZoom: 0,
       maxZoom: 19,
+      // keep more already-loaded tiles around the view, so panning back
+      // doesn't request them again
+      keepBuffer: 6,
       attribution: '<a href="https://api.mapy.com/copyright" target="_blank" rel="noopener">&copy; Seznam.cz a.s. a další</a>',
     });
 }

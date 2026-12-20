@@ -91,6 +91,18 @@
       </div>
 
       <div class="field">
+        <span data-i18n="backup">Záloha</span>
+        <small id="backup-info"></small>
+        <div class="row-actions">
+          <label class="btn-secondary">
+            <span data-i18n="restore">Obnovit</span>
+            <input id="restore-input" type="file" accept=".zip,application/zip" multiple hidden>
+          </label>
+          <button id="btn-backup" class="btn-primary" data-i18n="backup_now">Zálohovat</button>
+        </div>
+      </div>
+
+      <div class="field">
         <span data-i18n="storage">Úložiště</span>
         <small id="storage-info"></small>
       </div>
@@ -98,6 +110,17 @@
       <button id="btn-save-settings" class="btn-primary" data-i18n="save">Uložit</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
       <p class="version">Cestovník <span id="app-version"></span></p>
+    </div>
+  </div>
+
+  <!-- Backup progress -->
+  <div id="sheet-backup" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="backup">Záloha</h2>
+      <p id="backup-status"></p>
+      <progress id="backup-progress" max="1" value="0"></progress>
+      <button id="btn-backup-share" class="btn-primary hidden"></button>
+      <button id="btn-backup-close" class="btn-close" data-i18n="close">Zavřít</button>
     </div>
   </div>
 

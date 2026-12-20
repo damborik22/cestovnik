@@ -316,10 +316,10 @@ body.picking .fab-stack { display: none; }
 .thumb-missing { background: rgba(127, 127, 127, 0.35); }
 .pin-body img { width: 140%; height: 140%; object-fit: cover; }
 .pin-body span { color: #fff; font-size: 13px; line-height: 1; }
-.pin-visited .pin-body { background: #e0533f; }
-.pin-wish .pin-body { background: #f2a516; }
+.pin-visited .pin-body { background: #1e6fd9; }
+.pin-wish .pin-body { background: #2e9e4f; }
 .pin-wish .pin-body { border-style: dashed; }
-.pin-search .pin-body { background: var(--brand); }
+.pin-search .pin-body { background: #4a4a52; }
 
 .leaflet-popup-content-wrapper { border-radius: 14px; }
 .popup b, .popup small { display: block; }
@@ -333,7 +333,7 @@ body.picking .fab-stack { display: none; }
   color: #fff;
   font-size: 14px;
 }
-.popup-actions button[data-status="wish"] { background: #f2a516; }
+.popup-actions button[data-status="wish"] { background: #2e9e4f; }
 
 /* ---------- detail & editor ---------- */
 
@@ -350,8 +350,8 @@ body.picking .fab-stack { display: none; }
   border-radius: 10px;
   color: #fff;
 }
-.chip-visited { background: #e0533f; }
-.chip-wish { background: #f2a516; }
+.chip-visited { background: #1e6fd9; }
+.chip-wish { background: #2e9e4f; }
 
 #edit-where { margin: -8px 0 12px; font-size: 14px; }
 #seg-status { margin-bottom: 16px; }
@@ -432,8 +432,8 @@ body.picking .fab-stack { display: none; }
   color: #fff;
   font-size: 20px;
 }
-.li-visited { background: #e0533f; }
-.li-wish { background: #f2a516; }
+.li-visited { background: #1e6fd9; }
+.li-wish { background: #2e9e4f; }
 .li-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .li-text { flex: 1; min-width: 0; }
 .li-text b, .li-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -480,3 +480,8 @@ body.picking .fab-stack { display: none; }
 }
 #viewer-prev { left: 8px; }
 #viewer-next { right: 8px; }
+
+/* ---------- backup ---------- */
+
+#backup-status { white-space: pre-line; line-height: 1.45; }
+#backup-progress { width: 100%; height: 8px; margin: 4px 0 8px; accent-color: var(--brand); }
