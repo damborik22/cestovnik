@@ -367,3 +367,23 @@ export function changeTimes() {
     return { latest, first };
   });
 }
+
+// Health of every live photo: is the original there and complete?
+export async function photoHealth() {
+  const photos = await allPhotos();
+  const out = [];
+  for (const p of photos) {
+    const rec = await getPhotoData(p.id);
+    const bytes = rec?.data?.byteLength ?? 0;
+    out.push({
+      id: p.id,
+      name: p.name,
+      placeId: p.placeId,
+      hasThumb: !!p.thumb,
+      originalOk: bytes > 0 && (!p.size || bytes === p.size),
+      bytes,
+      size: p.size,
+    });
+  }
+  return out;
+}

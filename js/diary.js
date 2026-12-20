@@ -65,8 +65,8 @@ async function refresh() {
   for (const p of places) {
     const thumb = summary.get(p.id)?.thumb;
     const inner = thumb
-      ? `<img src="${tracked(pinUrls, thumb)}" alt="">`
-      : `<span>${p.status === 'wish' ? '★' : '●'}</span>`;
+      ? `<img src="${tracked(pinUrls, thumb)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'dot'}))">`
+      : (p.status === 'wish' ? '<span>★</span>' : '<i class="dot"></i>');
     const icon = L.divIcon({
       className: `pin pin-${p.status}`,
       html: `<div class="pin-body">${inner}</div>`,
@@ -573,6 +573,29 @@ async function repairThumbs() {
   } finally {
     repairing = false;
   }
+}
+
+// Settings > Check photos: rebuild every preview from its original and report.
+export async function checkPhotos(onProgress) {
+  const health = await store.photoHealth();
+  const r = { total: health.length, ok: 0, rebuilt: 0, noOriginal: [], failed: [] };
+  let n = 0;
+  for (const h of health) {
+    onProgress?.(++n, health.length);
+    if (!h.originalOk) { r.noOriginal.push(h.name || h.id); continue; }
+    try {
+      const blob = await store.getOriginal(h.id);
+      const { thumb } = await makeThumb(blob);
+      if (!thumb || !thumb.size) throw new Error('empty preview');
+      await store.setThumb(h.id, thumb);
+      r.rebuilt++;
+      r.ok++;
+    } catch (e) {
+      r.failed.push(`${h.name || h.id} (${e.message})`);
+    }
+  }
+  await refresh();
+  return r;
 }
 
 export function reload() {

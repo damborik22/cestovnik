@@ -2,10 +2,10 @@
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
-import { initDiary, rerender, reload } from './diary.js';
+import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.3.2';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -202,6 +202,23 @@ $('#btn-backup-again').addEventListener('click', () => {
 
 $('#btn-backup-close').addEventListener('click', () => { backupJob = null; closeSheets(); });
 $('#btn-backup').addEventListener('click', startBackup);
+
+$('#btn-check-photos').addEventListener('click', async () => {
+  const out = $('#check-result');
+  const btn = $('#btn-check-photos');
+  btn.disabled = true;
+  try {
+    const r = await checkPhotos((n, total) => { out.textContent = t('checking', n, total); });
+    let msg = t('check_summary', r.total, r.ok, r.noOriginal.length, r.failed.length);
+    if (r.noOriginal.length) msg += '\n' + t('check_no_original', r.noOriginal.slice(0, 5).join(', '));
+    if (r.failed.length) msg += '\n' + t('check_failed', r.failed.slice(0, 3).join('; '));
+    out.textContent = msg;
+  } catch (e) {
+    out.textContent = String(e.message || e);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 $('#restore-input').addEventListener('change', async (e) => {
   const files = [...e.target.files];
