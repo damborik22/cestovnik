@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { importPhoto, makeThumb } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
+import { CATEGORIES, placeCats, catLabel, category, POI_TO_CAT } from './categories.js';
 
 /* global L */
 
@@ -18,6 +19,9 @@ let summary = new Map();    // placeId -> { thumb, count }
 const markers = new Map();  // placeId -> L.Marker
 let pinUrls = [];           // object URLs used by pins (revoked on refresh)
 let filter = 'all';
+let catFilter = null;        // category id shown on the map and in the list, or null for all
+
+const inCat = (p) => !catFilter || (p.categories || []).includes(catFilter);
 
 /* ---------------- helpers ---------------- */
 
@@ -65,12 +69,16 @@ async function refresh() {
   markers.clear();
   for (const p of places) {
     const thumb = summary.get(p.id)?.thumb;
+    if (!inCat(p)) continue;
+    // with a category the circle takes its colour (visited places show their photo)
+    const main = placeCats(p)[0];
     const inner = thumb
       ? `<img src="${tracked(pinUrls, thumb)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'dot'}))">`
-      : (p.status === 'wish' ? '<span>★</span>' : '<i class="dot"></i>');
+      : main ? `<span class="pin-icon">${main.icon}</span>`
+        : (p.status === 'wish' ? '<span>★</span>' : '<i class="dot"></i>');
     const icon = L.divIcon({
-      className: `pin pin-${p.status}`,
-      html: `<div class="pin-body">${inner}</div>`,
+      className: `pin pin-${p.status}${main ? ' pin-cat' : ''}`,
+      html: `<div class="pin-body"${main ? ` style="background:${main.color};--pc:${main.color}"` : ''}>${inner}</div>`,
       iconSize: [36, 44],
       iconAnchor: [18, 42],
     });
@@ -80,6 +88,7 @@ async function refresh() {
     markers.set(p.id, m);
   }
   if (!$('#list-panel').classList.contains('hidden')) renderList();
+  $('#btn-list').classList.toggle('filtered', !!catFilter);
 }
 
 /* ---------------- place detail ---------------- */
@@ -93,6 +102,7 @@ async function showPlace(id) {
   if (moving) return;
   const p = await store.getPlace(id);
   if (!p) return;
+  if (!inCat(p)) { catFilter = null; await refresh(); }
   const photos = await store.photosFor(id);
   detailUrls.forEach((u) => URL.revokeObjectURL(u));
   detailUrls = [];
@@ -102,6 +112,7 @@ async function showPlace(id) {
   el.innerHTML = `
     <div class="detail-head">
       <span class="chip chip-${p.status}">${p.status === 'wish' ? t('status_wish') : t('status_visited')}</span>
+      ${placeCats(p).map((c) => `<span class="chip chip-cat" style="background:${c.color}">${c.icon} ${esc(catLabel(c))}</span>`).join('')}
       <h2>${esc(p.name) || t('unnamed')}</h2>
       <p class="muted">${esc([p.date ? fmtDate(p.date) : '', regionLine(p)].filter(Boolean).join(' · '))}</p>
     </div>
@@ -174,6 +185,7 @@ function initViewer() {
 
 let draft = null;          // place being edited
 let draftPhotos = [];      // [{ id, thumb, takenAt, file?, meta?, isNew, removed }]
+let draftCats = [];        // category ids, main one first
 let draftUrls = [];
 let saving = false;
 
@@ -200,6 +212,20 @@ function renderDraftPhotos() {
   }));
 }
 
+function renderDraftCats() {
+  const el = $('#edit-cats');
+  el.innerHTML = CATEGORIES.map((c) => {
+    const on = draftCats.includes(c.id);
+    return `<button type="button" class="cat-chip${on ? ' on' : ''}" data-id="${c.id}"
+      style="--c:${c.color}">${c.icon} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
+  }).join('');
+  el.querySelectorAll('.cat-chip').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.id;
+    draftCats = draftCats.includes(id) ? draftCats.filter((x) => x !== id) : [...draftCats, id];
+    renderDraftCats();
+  }));
+}
+
 function setStatusSeg(status) {
   document.querySelectorAll('#seg-status button').forEach((b) => {
     b.classList.toggle('active', b.dataset.status === status);
@@ -223,6 +249,8 @@ function openEditor(place, photos = [], staged = []) {
   $('#edit-notes').value = draft.notes || '';
   $('#edit-where').textContent = regionLine(draft) || `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)}`;
   setStatusSeg(draft.status || 'visited');
+  draftCats = (draft.categories || []).filter((id) => category(id));
+  renderDraftCats();
   $('#btn-edit-delete').classList.toggle('hidden', !place.id);
   renderDraftPhotos();
   openSheet('#sheet-edit');
@@ -254,6 +282,7 @@ async function saveDraft() {
       date: $('#edit-date').value || null,
       notes: $('#edit-notes').value.trim(),
       status,
+      categories: [...draftCats],
       coverPhotoId: cover,
     });
     // from here on a retried save updates this place instead of creating another
@@ -269,6 +298,7 @@ async function saveDraft() {
       }
     }
     closeSheet('#sheet-edit');
+    if (catFilter && !draftCats.includes(catFilter)) catFilter = null; // else the saved place would vanish
     await refresh();
     await showPlace(saved.id);
     if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
@@ -478,8 +508,9 @@ let listUrls = [];
 function renderList() {
   listUrls.forEach((u) => URL.revokeObjectURL(u));
   listUrls = [];
+  renderCatFilter();
   const items = places
-    .filter((p) => filter === 'all' || p.status === filter)
+    .filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
     .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
   document.querySelectorAll('#seg-filter button').forEach((b) => {
     b.classList.toggle('active', b.dataset.filter === filter);
@@ -505,6 +536,21 @@ function renderList() {
   ul.querySelectorAll('li[data-id]').forEach((li) => li.addEventListener('click', () => {
     toggleList(false);
     showPlace(li.dataset.id);
+  }));
+}
+
+function renderCatFilter() {
+  const el = $('#cat-filter');
+  const scroll = el.scrollLeft;
+  const counts = new Map();
+  places.forEach((p) => (p.categories || []).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1)));
+  el.innerHTML = `<button type="button" class="cat-chip${catFilter ? '' : ' on'}" data-id="" style="--c:var(--brand)">${t('filter_all')}</button>`
+    + CATEGORIES.map((c) => `<button type="button" class="cat-chip${catFilter === c.id ? ' on' : ''}" data-id="${c.id}"
+      style="--c:${c.color}">${c.icon} ${esc(catLabel(c))}${counts.get(c.id) ? ` <small>${counts.get(c.id)}</small>` : ''}</button>`).join('');
+  el.scrollLeft = scroll;
+  el.querySelectorAll('.cat-chip').forEach((b) => b.addEventListener('click', () => {
+    catFilter = b.dataset.id || null;
+    refresh(); // the map shows only this category too
   }));
 }
 
@@ -732,6 +778,7 @@ export function addFromIdea(item, status) {
     name: item.name,
     status,
     date: status === 'wish' ? null : today(),
+    categories: POI_TO_CAT[item.cat] ? [POI_TO_CAT[item.cat]] : [],
   });
 }
 

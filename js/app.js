@@ -7,7 +7,7 @@ import { initPoi, CATEGORIES, enabledCategories, setCategories } from './poi.js'
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.5.2';
+export const APP_VERSION = '0.6.0';
 
 const $ = (sel) => document.querySelector(sel);
 

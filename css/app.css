@@ -354,6 +354,27 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .pin-visited .pin-body { background: #1e6fd9; }
 .pin-wish .pin-body { background: #2e9e4f; }
 .pin-search .pin-body { background: #4a4a52; }
+.pin-cat .pin-body { border-color: var(--pc); border-width: 3px; }
+.leaflet-container .leaflet-marker-pane .pin-cat .pin-body img { width: 26px !important; height: 26px !important; }
+.pin-cat .pin-body::after { border-top-color: var(--pc); }
+.pin-body .pin-icon { font-size: 16px; line-height: 1; }
+
+/* ---------- categories ---------- */
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cat-scroll { flex-wrap: nowrap; overflow-x: auto; margin: 10px -16px 4px; padding: 0 16px 4px; scrollbar-width: none; }
+.cat-scroll::-webkit-scrollbar { display: none; }
+.cat-chip {
+  flex: none; border: 1.5px solid var(--c); background: transparent; color: var(--fg, #222);
+  border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 14px; white-space: nowrap;
+}
+.cat-chip.on { background: var(--c); color: #fff; }
+.cat-chip small { opacity: .75; margin-left: 2px; }
+.chip-cat { margin-right: 4px; }
+#btn-list { position: relative; }
+#btn-list.filtered::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px;
+  border-radius: 50%; background: #e8590c; border: 2px solid #fff;
+}
 
 .leaflet-popup-content-wrapper { border-radius: 14px; }
 .popup b, .popup small { display: block; }
@@ -581,3 +602,5 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   font-size: 14px;
   line-height: 1.4;
 }
+
+.cat-hint { display: block; margin-top: 6px; font-size: 12px; }

@@ -1,5 +1,6 @@
 // Travel statistics shown at the top of the "My places" list.
 import { t } from './i18n.js';
+import { CATEGORIES } from './categories.js';
 
 // The 14 Czech regions (kraje). Mapy.com may give either the kraj or the
 // okres (district), so both are recognised; districts map to their kraj.
@@ -99,6 +100,8 @@ export function renderStats(el, places, summary, lang) {
   const s = computeStats(places, summary);
   const chip = (reg) => `<span class="reg ${s.regions.has(reg.key) ? 'on' : ''}">${lang === 'cs' ? reg.cs : reg.en}</span>`;
   const maxYear = Math.max(1, ...s.years.map(([, n]) => n));
+  const cats = CATEGORIES.map((c) => [c, places.filter((p) => (p.categories || []).includes(c.id)).length])
+    .filter(([, n]) => n);
   el.innerHTML = `
     <div class="stat-tiles">
       <div class="tile"><b>${s.visited}</b><span>${t('st_visited')}</span></div>
@@ -108,6 +111,8 @@ export function renderStats(el, places, summary, lang) {
     </div>
     <details class="stat-more">
       <summary>${t('st_more')}</summary>
+      ${cats.length ? `<h3>${t('st_categories')}</h3>
+        <div class="regs">${cats.map(([c, n]) => `<span class="reg on" style="background:${c.color};border-color:${c.color}">${c.icon} ${lang === 'cs' ? c.cs : c.en} ${n}</span>`).join('')}</div>` : ''}
       <h3>${t('st_regions_cz')}</h3>
       <div class="regs">${CZ_REGIONS.map(chip).join('')}</div>
       ${s.countries.length ? `<h3>${t('st_countries')}</h3><p>${s.countries.join(', ')}</p>` : ''}

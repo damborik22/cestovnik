@@ -172,6 +172,11 @@
         <button data-status="visited" data-i18n="status_visited">Navštíveno</button>
         <button data-status="wish" data-i18n="status_wish">Chci navštívit</button>
       </div>
+      <div class="field">
+        <span data-i18n="categories">Kategorie</span>
+        <div id="edit-cats" class="cat-chips"></div>
+        <small class="muted cat-hint" data-i18n="cat_hint">První vybraná kategorie dává barvu špendlíku.</small>
+      </div>
       <label class="field">
         <span data-i18n="name">Název</span>
         <input id="edit-name" type="text" autocomplete="off">
@@ -209,6 +214,7 @@
         <button data-filter="visited" data-i18n="status_visited">Navštíveno</button>
         <button data-filter="wish" data-i18n="filter_wish">Chci jet</button>
       </div>
+      <div id="cat-filter" class="cat-chips cat-scroll"></div>
     </div>
     <ul id="list-ul"></ul>
   </div>
