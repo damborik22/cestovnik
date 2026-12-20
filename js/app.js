@@ -5,7 +5,7 @@ import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from 
 import { initDiary, rerender, reload } from './diary.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.3.1';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -111,14 +111,15 @@ function renderBackupInfo() {
 
 let backupJob = null;
 
-function backupUi({ status, progress = null, share = null }) {
+function backupUi({ status, progress = null, primary = null, again = false }) {
   $('#backup-status').textContent = status;
   const bar = $('#backup-progress');
   bar.classList.toggle('hidden', progress === null);
   if (progress !== null) bar.value = progress;
   const btn = $('#btn-backup-share');
-  btn.classList.toggle('hidden', !share);
-  if (share) btn.textContent = share;
+  btn.classList.toggle('hidden', !primary);
+  if (primary) btn.textContent = primary;
+  $('#btn-backup-again').classList.toggle('hidden', !again);
 }
 
 async function buildPart(i) {
@@ -128,9 +129,10 @@ async function buildPart(i) {
     backupUi({ status: t('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
   });
   job.index = i;
+  job.saved = false;
   backupUi({
     status: t('backup_ready', i + 1, job.plan.parts, formatBytes(job.file.size)),
-    share: t('backup_save', i + 1, job.plan.parts),
+    primary: t('backup_save', i + 1, job.plan.parts),
   });
 }
 
@@ -139,7 +141,7 @@ async function startBackup() {
   try {
     const plan = await prepareBackup();
     if (!plan.placeCount) { backupUi({ status: t('backup_empty') }); return; }
-    backupJob = { plan, index: 0, file: null };
+    backupJob = { plan, index: 0, file: null, saved: false };
     await buildPart(0);
     $('#backup-status').textContent = t('backup_summary', plan.placeCount, plan.photoCount,
       formatBytes(plan.bytes), plan.parts, plan.parts === 1 ? t('backup_parts_1') : t('backup_parts_n'))
@@ -150,21 +152,52 @@ async function startBackup() {
   }
 }
 
-// The share sheet needs a fresh tap, so each part is saved by its own tap.
-$('#btn-backup-share').addEventListener('click', async () => {
+async function saveCurrentPart() {
   const job = backupJob;
   if (!job?.file) return;
+  const n = job.index + 1;
+  const total = job.plan.parts;
   const outcome = await shareFile(job.file);
-  if (outcome === 'cancelled') { backupUi({ status: t('backup_cancelled'), share: t('backup_save', job.index + 1, job.plan.parts) }); return; }
+  if (outcome === 'cancelled' || outcome === 'failed') {
+    backupUi({ status: t(outcome === 'failed' ? 'backup_share_failed' : 'backup_cancelled'), primary: t('backup_save', n, total) });
+    return;
+  }
+  // The share sheet can't tell us whether the file really landed in Files,
+  // so let the user save it again before moving on.
+  job.saved = true;
+  const last = n === total;
+  backupUi({
+    status: t('backup_part_saved', n, total),
+    primary: last ? t('backup_finish') : t('backup_next', n + 1, total),
+    again: true,
+  });
+}
+
+async function nextOrFinish() {
+  const job = backupJob;
   job.file = null;
   if (job.index + 1 < job.plan.parts) {
     await buildPart(job.index + 1);
+    return;
+  }
+  backupJob = null;
+  if (job.plan.failed.length) {
+    // never claim a complete backup when photos are missing from it
+    backupUi({ status: t('backup_incomplete', job.plan.failed.length, job.plan.failed.slice(0, 5).join(', ')) });
   } else {
     markBackedUp(job.plan.exportedAt);
-    backupJob = null;
     backupUi({ status: t('backup_done') });
-    renderBackupInfo();
   }
+  renderBackupInfo();
+}
+
+// The share sheet needs a fresh tap, so each part is saved by its own tap.
+$('#btn-backup-share').addEventListener('click', () => {
+  if (!backupJob) return;
+  if (backupJob.saved) nextOrFinish(); else saveCurrentPart();
+});
+$('#btn-backup-again').addEventListener('click', () => {
+  if (backupJob) { backupJob.saved = false; saveCurrentPart(); }
 });
 
 $('#btn-backup-close').addEventListener('click', () => { backupJob = null; closeSheets(); });
@@ -179,7 +212,10 @@ $('#restore-input').addEventListener('change', async (e) => {
   try {
     const r = await restoreBackup(files, (n, total) => backupUi({ status: t('restoring', n, total), progress: n / total }));
     let msg = t('restore_done', r.places, r.photos, r.skipped);
-    if (r.errors.length) msg += '\n' + t('restore_errors', r.errors.slice(0, 3).join('; '));
+    if (r.missingParts.length) msg += '\n' + t('restore_missing_parts', r.missingParts.join(', '));
+    if (r.errors.length) {
+      msg += '\n' + t('restore_errors', r.errors.length, r.errors.slice(0, 3).map(errText).join('; '));
+    }
     backupUi({ status: msg });
     await reload();
   } catch (err) {
@@ -187,6 +223,10 @@ $('#restore-input').addEventListener('change', async (e) => {
     backupUi({ status: t('save_failed', err.message || err) });
   }
 });
+
+function errText(e) {
+  return e.replace(/: (not-a-backup|damaged|recompressed|newer-version)$/, (m, k) => `: ${t(`err_${k.replace(/-/g, '_')}`)}`);
+}
 
 function openSettings() {
   renderBackupInfo();

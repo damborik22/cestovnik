@@ -49,7 +49,19 @@ function open() {
       };
       req.onerror = () => { dbPromise = null; reject(req.error); };
       req.onblocked = () => { dbPromise = null; reject(new Error('Database is blocked by another tab')); };
-    }).then(async (db) => { await migrateV1(db); await migrateThumbs(db); return db; });
+    }).then(async (db) => {
+      // migrations run once per app version and must never block the app
+      if (localStorage.getItem('migrated') !== '2') {
+        try {
+          await migrateV1(db);
+          await migrateThumbs(db);
+          localStorage.setItem('migrated', '2');
+        } catch (e) {
+          console.warn('migration failed, will retry next start', e);
+        }
+      }
+      return db;
+    }).catch((e) => { dbPromise = null; throw e; });
   }
   return dbPromise;
 }
@@ -104,6 +116,12 @@ async function migrateV1(db) {
       console.warn('original unreadable, keeping record', p.id, e);
       continue;
     }
+    // iOS may hand back an empty or short buffer instead of failing:
+    // then keep the old record untouched rather than store a broken copy
+    if (!data.byteLength || (p.blob.size && data.byteLength !== p.blob.size)) {
+      console.warn('original read incompletely, keeping record', p.id);
+      continue;
+    }
     const { blob, ...meta } = p;
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
     tx.objectStore('photoData').put({ id: p.id, data, type: blob.type || p.type || 'image/jpeg' });
@@ -121,7 +139,8 @@ async function migrateThumbs(db) {
     rec.thumbData = null;
     if (thumb) {
       try {
-        rec.thumbData = await thumb.arrayBuffer();
+        const buf = await thumb.arrayBuffer();
+        if (buf.byteLength) rec.thumbData = buf; else rec.needsThumb = true;
       } catch {
         rec.needsThumb = true;
       }
@@ -136,7 +155,7 @@ async function migrateThumbs(db) {
 function fromDb(rec) {
   if (!rec) return rec;
   const { thumbData, ...out } = rec;
-  out.thumb = thumbData ? new Blob([thumbData], { type: 'image/jpeg' }) : null;
+  out.thumb = thumbData?.byteLength ? new Blob([thumbData], { type: 'image/jpeg' }) : null;
   return out;
 }
 
@@ -307,7 +326,7 @@ export function hasPhotoData(id) {
 
 export function photosNeedingThumb() {
   return withDb(async (db) => (await reqP(db.transaction('photos').objectStore('photos').getAll()))
-    .filter((p) => live(p) && (p.needsThumb || !p.thumbData)).map((p) => p.id));
+    .filter((p) => live(p) && (p.needsThumb || !p.thumbData?.byteLength)).map((p) => p.id));
 }
 
 export async function setThumb(id, thumb) {
@@ -322,5 +341,29 @@ export async function setThumb(id, thumb) {
       s.put({ ...rec, thumbData, ...(thumbData ? {} : { needsThumb: true }) });
     };
     await done(tx);
+  });
+}
+
+// Latest change time and first creation time, without loading any binary data.
+export function changeTimes() {
+  return withDb(async (db) => {
+    let latest = '';
+    let first = '';
+    const tx = db.transaction(['places', 'photos']);
+    for (const name of ['places', 'photos']) {
+      await new Promise((resolve, reject) => {
+        const req = tx.objectStore(name).openCursor();
+        req.onsuccess = () => {
+          const c = req.result;
+          if (!c) { resolve(); return; }
+          const v = c.value;
+          if ((v.updatedAt || '') > latest) latest = v.updatedAt;
+          if (name === 'places' && v.createdAt && (!first || v.createdAt < first)) first = v.createdAt;
+          c.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return { latest, first };
   });
 }

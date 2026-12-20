@@ -13,7 +13,8 @@ import { ZipWriter, readZipIndex, readZipEntry } from './zip.js';
 
 const FORMAT = 'cestovnik-backup';
 const VERSION = 1;
-const PART_LIMIT = 200 * 1024 * 1024;
+const PART_LIMIT = 100 * 1024 * 1024;
+const UNKNOWN_SIZE = 6 * 1024 * 1024; // estimate for photos without a recorded size
 
 function ext(type, name) {
   const m = /\.([a-z0-9]{2,5})$/i.exec(name || '');
@@ -33,7 +34,7 @@ function planParts(photos) {
   const parts = [[...dead]];
   let size = 0;
   for (const ph of live) {
-    const s = ph.size || 0;
+    const s = ph.size || UNKNOWN_SIZE;
     if (size > 0 && size + s > PART_LIMIT) { parts.push([]); size = 0; }
     parts[parts.length - 1].push(ph);
     size += s;
@@ -54,18 +55,32 @@ export async function prepareBackup() {
     photoCount: photos.filter((p) => !p.deletedAt).length,
     bytes: photos.filter((p) => !p.deletedAt).reduce((s, p) => s + (p.size || 0), 0),
     exportedAt,
+    failed: [],
+    // Builds part i. Photos whose original can't be read completely are left
+    // out and listed in this.failed, so the backup is never reported as
+    // complete when it isn't.
     async build(i, onProgress) {
       const zip = new ZipWriter();
       const list = [];
       const group = plan[i];
       let n = 0;
-      for (const ph of group) {
+      for (const planned of group) {
+        // re-read: the photo may have changed or been deleted since planning
+        const ph = (await store.getPhotoMeta(planned.id)) || planned;
         const { thumb, ...meta } = ph;
         if (!ph.deletedAt) {
-          const data = await store.getPhotoData(ph.id);
-          if (!data) continue; // original missing: nothing to save
+          const rec = await store.getPhotoData(ph.id);
+          let bytes = rec?.data;
+          if (bytes instanceof Blob) bytes = await bytes.arrayBuffer();
+          const ok = bytes instanceof ArrayBuffer && bytes.byteLength > 0
+            && (!ph.size || bytes.byteLength === ph.size);
+          if (!ok) {
+            this.failed.push(ph.name || ph.id);
+            onProgress?.(++n, group.length);
+            continue;
+          }
           meta.file = `photos/${ph.id}.${ext(ph.type, ph.name)}`;
-          zip.add(meta.file, data.data);
+          zip.add(meta.file, bytes);
           if (thumb) {
             meta.thumbFile = `thumbs/${ph.id}.jpg`;
             zip.add(meta.thumbFile, await thumb.arrayBuffer());
@@ -91,10 +106,15 @@ export async function prepareBackup() {
 
 const newer = (incoming, local) => !local || (incoming.updatedAt || '') > (local.updatedAt || '');
 
+function readError(e) {
+  return { 'not-a-zip': 'not-a-backup', 'bad-zip': 'damaged', crc: 'damaged', 'compressed-zip': 'recompressed' }[e.message] || e.message;
+}
+
 // Restores from one or more backup files. Never deletes anything that the
 // backup doesn't know about; newer records win.
 export async function restoreBackup(files, onProgress) {
-  const result = { places: 0, photos: 0, skipped: 0, errors: [] };
+  const result = { places: 0, photos: 0, skipped: 0, errors: [], missingParts: [] };
+  const seenParts = new Map(); // exportedAt -> { parts, seen:Set }
   for (const file of files) {
     let entries;
     let manifest;
@@ -106,9 +126,12 @@ export async function restoreBackup(files, onProgress) {
       if (manifest.format !== FORMAT) throw new Error('not-a-backup');
       if (manifest.version > VERSION) throw new Error('newer-version');
     } catch (e) {
-      result.errors.push(`${file.name}: ${e.message}`);
+      result.errors.push(`${file.name}: ${readError(e)}`);
       continue;
     }
+    const set = seenParts.get(manifest.exportedAt) || { parts: manifest.parts || 1, seen: new Set() };
+    set.seen.add(manifest.part || 1);
+    seenParts.set(manifest.exportedAt, set);
 
     for (const p of manifest.places || []) {
       const local = await store.getPlaceRaw(p.id);
@@ -120,8 +143,12 @@ export async function restoreBackup(files, onProgress) {
       onProgress?.(++n, manifest.photos.length, file.name);
       try {
         const local = await store.getPhotoMeta(meta.id);
-        const missingData = !meta.deletedAt && !(await store.hasPhotoData(meta.id));
-        if (!newer(meta, local) && !missingData) { result.skipped++; continue; }
+        const isNewer = newer(meta, local);
+        // a photo the phone still has (not deleted there) but whose original
+        // is missing: refill the bytes, keep the phone's newer metadata
+        const missingData = local && !local.deletedAt && !meta.deletedAt
+          && !(await store.hasPhotoData(meta.id));
+        if (!isNewer && !missingData) { result.skipped++; continue; }
         const { file: path, thumbFile, ...rec } = meta;
         let data = null;
         let thumb = null;
@@ -132,12 +159,16 @@ export async function restoreBackup(files, onProgress) {
           const te = thumbFile && entries.get(thumbFile);
           if (te) thumb = new Blob([await readZipEntry(file, te)], { type: 'image/jpeg' });
         }
-        await store.putPhoto({ ...rec, thumb, deletedAt: rec.deletedAt || null }, data);
+        const target = isNewer ? { ...rec, deletedAt: rec.deletedAt || null } : local;
+        await store.putPhoto({ ...target, thumb: thumb || target.thumb || null }, data);
         result.photos++;
       } catch (e) {
-        result.errors.push(`${file.name}: ${e.message}`);
+        result.errors.push(`${file.name}: ${readError(e)}`);
       }
     }
+  }
+  for (const { parts, seen } of seenParts.values()) {
+    for (let i = 1; i <= parts; i++) if (!seen.has(i)) result.missingParts.push(`${i}/${parts}`);
   }
   return result;
 }
@@ -152,9 +183,10 @@ export async function shareFile(file) {
       return 'shared';
     } catch (e) {
       if (e.name === 'AbortError') return 'cancelled';
-      // fall through to a download
+      return 'failed';
     }
   }
+  // no share sheet (desktop browsers): download the file
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
@@ -179,12 +211,10 @@ export function markBackedUp(iso) {
 // True when something changed since the last backup and it is older than `days`.
 export async function backupOverdue(days = 7) {
   const last = lastBackup();
-  const { places, photos } = await store.everything();
-  const latest = [...places, ...photos].reduce((m, r) => ((r.updatedAt || '') > m ? r.updatedAt : m), '');
+  const { latest, first } = await store.changeTimes();
   if (!latest) return false;
   if (!last) {
     // never backed up: remind once the first memories are a day old
-    const first = places.reduce((m, r) => (!m || r.createdAt < m ? r.createdAt : m), '');
     return !!first && Date.now() - Date.parse(first) > 86400000;
   }
   return latest > last && (Date.now() - Date.parse(last)) > days * 86400000;

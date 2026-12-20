@@ -34,11 +34,13 @@ export class ZipWriter {
     this.central = [];
     this.offset = 0;
     this.size = 0;
+    this.pending = 0;
     this.when = dosDateTime(new Date());
   }
 
   // data: Uint8Array or ArrayBuffer
   add(name, data) {
+    if (this.offset > 0xFFFFFFFF - 1024 * 1024 * 1024) throw new Error('zip-too-big');
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const nameBytes = enc.encode(name);
     const crc = crc32(bytes);
@@ -55,6 +57,13 @@ export class ZipWriter {
     head.setUint16(26, nameBytes.length, true);
     head.setUint16(28, 0, true);
     this.parts.push(head.buffer, nameBytes, bytes);
+    this.pending += bytes.length;
+    // hand finished data to a Blob every ~16 MB, so the JS heap doesn't hold
+    // a whole part twice
+    if (this.pending > 16 * 1024 * 1024) {
+      this.parts = [new Blob(this.parts)];
+      this.pending = 0;
+    }
 
     const cd = new DataView(new ArrayBuffer(46));
     cd.setUint32(0, 0x02014B50, true);
@@ -81,6 +90,7 @@ export class ZipWriter {
   finish(type = 'application/zip') {
     const cdSize = this.central.reduce((s, p) => s + p.byteLength, 0);
     const count = this.central.length / 2;
+    if (count > 65535 || this.offset + cdSize > 0xFFFFFFFF) throw new Error('zip-too-big');
     const end = new DataView(new ArrayBuffer(22));
     end.setUint32(0, 0x06054B50, true);
     end.setUint16(8, count, true);
