@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Cestovník</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cestovník">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1f6f8b">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <div class="fab-stack">
+    <button id="btn-layers" class="fab" data-i18n-title="layers" aria-label="Layers">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3 2 8.5l10 5.5 10-5.5L12 3zm-7.6 9L2 13.3 12 19l10-5.7-2.4-1.3L12 16.3 4.4 12z"/></svg>
+    </button>
+    <button id="btn-locate" class="fab" data-i18n-title="my_location" aria-label="My location">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.06A7 7 0 0 0 13 5.06V3h-2v2.06A7 7 0 0 0 5.06 11H3v2h2.06A7 7 0 0 0 11 18.94V21h2v-2.06A7 7 0 0 0 18.94 13H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>
+    </button>
+    <button id="btn-settings" class="fab" data-i18n-title="settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.2-1.8zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+  </div>
+
+  <!-- Map style picker -->
+  <div id="sheet-layers" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="map_style">Styl mapy</h2>
+      <div id="layer-options" class="options"></div>
+      <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="sheet-settings" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="settings">Nastavení</h2>
+
+      <label class="field">
+        <span data-i18n="api_key">Mapy.com API klíč</span>
+        <input id="input-key" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <small data-i18n-html="api_key_help"></small>
+      </label>
+
+      <div class="field">
+        <span data-i18n="language">Jazyk</span>
+        <div class="seg" id="seg-lang">
+          <button data-lang="cs">Čeština</button>
+          <button data-lang="en">English</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span data-i18n="storage">Úložiště</span>
+        <small id="storage-info"></small>
+      </div>
+
+      <button id="btn-save-settings" class="btn-primary" data-i18n="save">Uložit</button>
+      <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+      <p class="version">Cestovník <span id="app-version"></span></p>
+    </div>
+  </div>
+
+  <script src="vendor/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

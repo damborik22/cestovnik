@@ -1,0 +1,41 @@
+# Cestovník
+
+A personal travel diary on **Mapy.com** maps: mark the places you've been,
+add notes and full-size photos, and keep a list of places you want to visit.
+Czech and English.
+
+It's a web app (PWA). Open it in Safari on the iPhone, tap **Share › Add to Home
+Screen**, and it runs full screen like a normal app. There's no server and no
+account: everything is stored on the phone.
+
+## Setup
+
+1. Get a free API key at [developer.mapy.com](https://developer.mapy.com)
+   (My Account › Projects and API keys). Restrict it to this site's address.
+2. Open the app, tap the gear button, and paste the key. It's stored only on
+   the phone, never in this repository.
+
+## Develop
+
+No build step. Serve the folder and open it:
+
+```bash
+python3 -m http.server 8000
+```
+
+Bump `VERSION` in `sw.js` whenever a cached file changes, so phones pick up
+the new version.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `index.html`, `manifest.webmanifest` | App entry and home-screen metadata |
+| `js/app.js` | Startup, buttons, sheets |
+| `js/map.js` | Leaflet map, Mapy.com layers, my location |
+| `js/settings.js` | Settings in localStorage |
+| `js/i18n.js` | Czech and English strings |
+| `sw.js` | Offline cache for the app and viewed map tiles |
+| `vendor/` | Leaflet 1.9.4 |
+
+Map data © Seznam.cz a.s. and others, © OpenStreetMap contributors.
