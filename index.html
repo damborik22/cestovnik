@@ -106,6 +106,15 @@
       </div>
 
       <div class="field">
+        <span data-i18n="offline_map">Offline mapa</span>
+        <small id="offline-info"></small>
+        <div class="row-actions">
+          <button id="btn-offline-del" class="btn-secondary hidden" data-i18n="off_delete">Smazat</button>
+          <button id="btn-offline-dl" class="btn-primary hidden"></button>
+        </div>
+      </div>
+
+      <div class="field">
         <span data-i18n="storage">Úložiště</span>
         <small id="storage-info"></small>
         <button id="btn-check-photos" class="btn-secondary" data-i18n="check_photos">Zkontrolovat fotky</button>
@@ -204,6 +213,8 @@
   </div>
 
   <script src="vendor/leaflet.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/protomaps-leaflet.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,105 @@
+name: Deploy site and offline map
+
+# Publishes the app to GitHub Pages together with an offline OpenStreetMap
+# map of Czechia (Protomaps basemap, PMTiles) split into 8 MB pieces, which
+# the app can download to the phone. The map is rebuilt once a month and
+# cached between deploys, so ordinary pushes deploy in about a minute.
+#
+# One-time setup: repository Settings > Pages > Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rebuild_map:
+        description: Rebuild the offline map even if this month's is cached
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 3 2 * *" # 2nd of every month
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CZ_BBOX: "12.09,48.55,18.87,51.06"
+  MAX_ZOOM: "13"        # 13 is roughly 450-500 MB; 14 would be about twice that
+  CHUNK: "8388608"      # 8 MiB pieces
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Month key
+        id: month
+        run: echo "key=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore offline map
+        id: cache
+        if: ${{ !inputs.rebuild_map }}
+        uses: actions/cache/restore@v4
+        with:
+          path: offline-map
+          key: offline-map-z${{ env.MAX_ZOOM }}-${{ steps.month.outputs.key }}
+
+      - name: Build offline map
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p bin offline-map
+          # official pmtiles CLI
+          url=$(gh api repos/protomaps/go-pmtiles/releases/latest \
+                --jq '.assets[] | select(.name | test("Linux_x86_64.tar.gz$")) | .browser_download_url')
+          curl -fsSL "$url" | tar -xz -C bin pmtiles
+          # newest daily planet build
+          planet=$(curl -fsSL https://build-metadata.protomaps.dev/builds.json \
+                   | jq -r '[.[] | .key | select(endswith(".pmtiles"))] | sort | last')
+          echo "Planet build: $planet"
+          ./bin/pmtiles extract "https://build.protomaps.com/$planet" cz.pmtiles \
+            --bbox="$CZ_BBOX" --maxzoom="$MAX_ZOOM"
+          size=$(stat -c %s cz.pmtiles)
+          split -b "$CHUNK" -d -a 3 cz.pmtiles offline-map/cz-
+          chunks=$(ls offline-map/cz-* | wc -l)
+          jq -n --arg v "${planet%.pmtiles}" --argjson size "$size" --argjson chunk "$CHUNK" \
+                --argjson chunks "$chunks" --argjson z "$MAX_ZOOM" --arg built "$(date -u +%Y-%m-%d)" \
+                '{version:$v, size:$size, chunkSize:$chunk, chunks:$chunks, maxZoom:$z, builtAt:$built,
+                  file:"offline/cz-{n}"}' > offline-map/map.json
+          cat offline-map/map.json
+          rm cz.pmtiles
+
+      - name: Save offline map
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: offline-map
+          key: offline-map-z${{ env.MAX_ZOOM }}-${{ steps.month.outputs.key }}
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'offline-map' --exclude 'bin' --exclude '_site' ./ _site/
+          mkdir -p _site/offline
+          cp offline-map/* _site/offline/
+          du -sh _site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

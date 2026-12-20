@@ -3,7 +3,7 @@
  * and new modules are never mixed), cached copy when offline.
  * Map tiles are NOT cached: Mapy.com terms (4.6.2) forbid storing tiles.
  */
-const VERSION = 'v9';
+const VERSION = 'v10';
 const SHELL_CACHE = `shell-${VERSION}`;
 
 const SHELL = [
@@ -22,8 +22,11 @@ const SHELL = [
   'js/backup.js',
   'js/stats.js',
   'js/poi.js',
+  'js/offline.js',
   'vendor/leaflet.js',
   'vendor/leaflet.css',
+  'vendor/pmtiles.js',
+  'vendor/protomaps-leaflet.js',
   'manifest.webmanifest',
   'icons/icon-180.png',
   'icons/icon-192.png',
@@ -50,6 +53,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+  // the offline map pieces go straight to IndexedDB, never into this cache
+  if (url.pathname.includes('/offline/')) return;
   e.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
     try {

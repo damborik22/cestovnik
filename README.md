@@ -15,6 +15,15 @@ account: everything is stored on the phone.
 2. Open the app, tap the gear button, and paste the key. It's stored only on
    the phone, never in this repository.
 
+## Offline map
+
+`.github/workflows/pages.yml` deploys the site to GitHub Pages together with
+an OpenStreetMap vector map of Czechia (Protomaps basemap, zoom 0–13, about
+500 MB) in 8 MB pieces under `offline/`. The map is rebuilt monthly and
+cached between deploys. Settings › Offline map downloads it to the phone; the
+app switches to it automatically without signal. Repository setting needed
+once: **Settings › Pages › Source: GitHub Actions**.
+
 ## Develop
 
 No build step. Serve the folder and open it:
@@ -42,7 +51,8 @@ the new version.
 | `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
+| `js/offline.js` | Offline map download (IndexedDB) and PMTiles layer |
 | `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
-| `vendor/` | Leaflet 1.9.4 |
+| `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |
 
 Map data © Seznam.cz a.s. and others, © OpenStreetMap contributors.

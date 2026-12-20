@@ -1,6 +1,8 @@
 // Leaflet map with Mapy.com raster tiles (OpenStreetMap fallback without a key).
 import { t } from './i18n.js';
 import { settings } from './settings.js';
+import { getLang } from './i18n.js';
+import { offlineReady, offlineLayer } from './offline.js';
 
 /* global L */
 
@@ -46,18 +48,29 @@ const MapyLogo = L.Control.extend({
   },
 });
 
+// The map actually shown: the chosen style, or the offline map when chosen,
+// when there's no key, or when the phone has no connection.
 export function currentMapset() {
-  return settings.mapyKey ? settings.mapset : 'osm';
+  if (offlineReady() && (settings.mapset === 'offline' || !navigator.onLine)) return 'offline';
+  if (!settings.mapyKey) return offlineReady() ? 'offline' : 'osm';
+  return settings.mapset === 'offline' ? 'outdoor' : settings.mapset;
 }
 
 export function applyTiles() {
   if (tileLayer) map.removeLayer(tileLayer);
-  const key = settings.mapyKey;
-  tileLayer = (key ? mapyLayer(settings.mapset, key) : osmLayer()).addTo(map);
-  tileLayer.bringToBack();
-  if (key && !logoControl) logoControl = new MapyLogo().addTo(map);
-  if (!key && logoControl) { logoControl.remove(); logoControl = null; }
+  const set = currentMapset();
+  const mapy = MAPSETS.includes(set) && settings.mapyKey;
+  tileLayer = (set === 'offline' ? offlineLayer(getLang()) : null)
+    || (mapy ? mapyLayer(set, settings.mapyKey) : osmLayer());
+  tileLayer.addTo(map);
+  tileLayer.bringToBack?.();
+  if (mapy && !logoControl) logoControl = new MapyLogo().addTo(map);
+  if (!mapy && logoControl) { logoControl.remove(); logoControl = null; }
 }
+
+// switch to the offline map when the connection drops, and back
+window.addEventListener('offline', () => { if (map && offlineReady()) applyTiles(); });
+window.addEventListener('online', () => { if (map) applyTiles(); });
 
 export function initMap() {
   let view = null;

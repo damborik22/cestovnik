@@ -4,9 +4,10 @@ import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
 import { initDiary, rerender, reload, checkPhotos, addFromIdea } from './diary.js';
 import { initPoi, CATEGORIES, enabledCategories, setCategories } from './poi.js';
+import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.4.1';
+export const APP_VERSION = '0.5.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -52,7 +53,7 @@ document.querySelectorAll('.sheet').forEach((sheet) => {
 function renderLayerOptions() {
   const box = $('#layer-options');
   box.innerHTML = '';
-  const sets = settings.mapyKey ? MAPSETS : ['osm'];
+  const sets = [...(settings.mapyKey ? MAPSETS : ['osm']), ...(offlineReady() ? ['offline'] : [])];
   for (const m of sets) {
     const b = document.createElement('button');
     b.className = 'option' + (currentMapset() === m ? ' active' : '');
@@ -262,8 +263,53 @@ function errText(e) {
   return e.replace(/: (not-a-backup|damaged|recompressed|newer-version)$/, (m, k) => `: ${t(`err_${k.replace(/-/g, '_')}`)}`);
 }
 
+/* ---------------- offline map ---------------- */
+
+async function renderOfflineInfo() {
+  const info = $('#offline-info');
+  const btn = $('#btn-offline-dl');
+  const del = $('#btn-offline-del');
+  const { meta, have, remote } = await offlineStatus();
+  const mb = (n) => Math.round(n / 1e6);
+  let text;
+  if (meta?.complete) text = t('off_ready', mb(meta.size), meta.builtAt);
+  else if (meta && have) text = t('off_partial', Math.round((have / meta.chunks) * 100));
+  else if (remote) text = t('off_none', mb(remote.size));
+  else text = t('off_unavailable');
+  if (meta?.complete && remote && remote.version !== meta.version) text += ' ' + t('off_newer', remote.builtAt);
+  info.textContent = text;
+  const canGet = remote && (!meta?.complete || remote.version !== meta.version);
+  btn.classList.toggle('hidden', !canGet && !downloading());
+  if (!downloading()) btn.textContent = meta && have && !meta.complete ? t('off_resume') : t('off_download', remote ? mb(remote.size) : '?');
+  del.classList.toggle('hidden', !(meta || have) || downloading());
+}
+
+$('#btn-offline-dl').addEventListener('click', async () => {
+  if (downloading()) { cancelDownload(); return; }
+  const btn = $('#btn-offline-dl');
+  btn.textContent = t('off_pause');
+  try {
+    const r = await downloadMap((n, total) => {
+      $('#offline-info').textContent = t('off_progress', Math.round((n / total) * 100));
+    });
+    if (r === 'done') { banner(t('off_done'), 4000); applyTiles(); }
+  } catch (e) {
+    banner(t('off_failed', e.message === 'not-available' ? t('off_unavailable') : e.message), 6000);
+  }
+  renderOfflineInfo();
+});
+
+$('#btn-offline-del').addEventListener('click', async () => {
+  if (!window.confirm(t('off_confirm_delete'))) return;
+  await deleteOfflineMap();
+  if (settings.mapset === 'offline') saveSettings({ mapset: 'outdoor' });
+  applyTiles();
+  renderOfflineInfo();
+});
+
 function openSettings() {
   renderBackupInfo();
+  renderOfflineInfo();
   $('#input-key').value = settings.mapyKey;
   renderLangSeg();
   renderStorageInfo();
