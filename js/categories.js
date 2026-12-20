@@ -25,6 +25,3 @@ export function catLabel(c, lang = getLang()) { return lang === 'cs' ? c.cs : c.
 export function placeCats(p) {
   return (Array.isArray(p.categories) ? p.categories : []).map(category).filter(Boolean);
 }
-
-// trip-idea (OSM) kind -> category
-export const POI_TO_CAT = { castle: 'castle', ruins: 'castle', view: 'view', museum: 'museum', peak: 'nature' };

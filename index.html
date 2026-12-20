@@ -60,6 +60,9 @@
     <button id="btn-layers" class="fab" data-i18n-title="layers" aria-label="Layers">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3 2 8.5l10 5.5 10-5.5L12 3zm-7.6 9L2 13.3 12 19l10-5.7-2.4-1.3L12 16.3 4.4 12z"/></svg>
     </button>
+    <button id="btn-filter" class="fab" data-i18n-title="filter" aria-label="Filter">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z"/></svg>
+    </button>
     <button id="btn-locate" class="fab" data-i18n-title="my_location" aria-label="My location">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.06A7 7 0 0 0 13 5.06V3h-2v2.06A7 7 0 0 0 5.06 11H3v2h2.06A7 7 0 0 0 11 18.94V21h2v-2.06A7 7 0 0 0 18.94 13H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>
     </button>
@@ -71,14 +74,24 @@
     </button>
   </div>
 
+  <!-- Category filter -->
+  <div id="sheet-filter" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="filter">Filtr kategorií</h2>
+      <div id="filter-list"></div>
+      <div class="row-actions">
+        <button id="btn-filter-none" class="btn-secondary" data-i18n="filter_none">Skrýt vše</button>
+        <button id="btn-filter-all" class="btn-secondary" data-i18n="filter_show_all">Zobrazit vše</button>
+      </div>
+      <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
   <!-- Map style picker -->
   <div id="sheet-layers" class="sheet hidden" role="dialog">
     <div class="sheet-card">
       <h2 data-i18n="map_style">Styl mapy</h2>
       <div id="layer-options" class="options"></div>
-      <h2 class="h2-sub" data-i18n="trip_ideas">Tipy na výlet</h2>
-      <p class="hint" data-i18n="trip_ideas_hint">Vyber, co chceš na mapě vidět. Klepnutím na ikonu si místo uložíš.</p>
-      <div id="poi-options" class="options"></div>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
     </div>
   </div>
@@ -249,7 +262,7 @@
         <button data-filter="visited" data-i18n="status_visited">Navštíveno</button>
         <button data-filter="wish" data-i18n="filter_wish">Chci jet</button>
       </div>
-      <div id="cat-filter" class="cat-chips cat-scroll"></div>
+      <p id="list-filter-note" class="hidden"><span></span> <button type="button" class="btn-mini" data-i18n="filter_edit">Upravit filtr</button></p>
     </div>
     <ul id="list-ul"></ul>
   </div>

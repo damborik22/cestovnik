@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { importPhoto, makeThumb } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
-import { CATEGORIES, placeCats, catLabel, category, POI_TO_CAT } from './categories.js';
+import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
 
@@ -19,9 +19,20 @@ let summary = new Map();    // placeId -> { thumb, count }
 const markers = new Map();  // placeId -> L.Marker
 let pinUrls = [];           // object URLs used by pins (revoked on refresh)
 let filter = 'all';
-let catFilter = null;        // category id shown on the map and in the list, or null for all
+// Categories switched off in the filter (ids, plus NONE for places without one).
+// Kept on the phone so the map looks the same next time.
+const NONE = '_none';
+let hiddenCats = new Set();
+try {
+  const ok = new Set([...CATEGORIES.map((c) => c.id), NONE]);
+  hiddenCats = new Set((JSON.parse(localStorage.getItem('hiddenCats') || '[]') || []).filter((id) => ok.has(id)));
+} catch { /* bad value: show everything */ }
+function saveHidden() { localStorage.setItem('hiddenCats', JSON.stringify([...hiddenCats])); }
 
-const inCat = (p) => !catFilter || (p.categories || []).includes(catFilter);
+function inCat(p) {
+  const ids = (p.categories || []).filter((id) => category(id));
+  return ids.length ? ids.some((id) => !hiddenCats.has(id)) : !hiddenCats.has(NONE);
+}
 
 /* ---------------- helpers ---------------- */
 
@@ -88,7 +99,9 @@ async function refresh() {
     markers.set(p.id, m);
   }
   if (!$('#list-panel').classList.contains('hidden')) renderList();
-  $('#btn-list').classList.toggle('filtered', !!catFilter);
+  $('#btn-list').classList.toggle('filtered', hiddenCats.size > 0);
+  $('#btn-filter').classList.toggle('filtered', hiddenCats.size > 0);
+  if (!$('#sheet-filter').classList.contains('hidden')) renderFilter();
 }
 
 /* ---------------- place detail ---------------- */
@@ -102,7 +115,7 @@ async function showPlace(id) {
   if (moving) return;
   const p = await store.getPlace(id);
   if (!p) return;
-  if (!inCat(p)) { catFilter = null; await refresh(); }
+  if (!inCat(p)) { showCatsOf(p); await refresh(); }
   const photos = await store.photosFor(id);
   detailUrls.forEach((u) => URL.revokeObjectURL(u));
   detailUrls = [];
@@ -298,7 +311,7 @@ async function saveDraft() {
       }
     }
     closeSheet('#sheet-edit');
-    if (catFilter && !draftCats.includes(catFilter)) catFilter = null; // else the saved place would vanish
+    if (!inCat({ categories: draftCats })) showCatsOf({ categories: draftCats }); // else the saved place would vanish
     await refresh();
     await showPlace(saved.id);
     if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
@@ -508,7 +521,9 @@ let listUrls = [];
 function renderList() {
   listUrls.forEach((u) => URL.revokeObjectURL(u));
   listUrls = [];
-  renderCatFilter();
+  const off = hiddenCats.size;
+  $('#list-filter-note').classList.toggle('hidden', !off);
+  $('#list-filter-note span').textContent = t('filter_note', off);
   const items = places
     .filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
     .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
@@ -539,19 +554,38 @@ function renderList() {
   }));
 }
 
-function renderCatFilter() {
-  const el = $('#cat-filter');
-  const scroll = el.scrollLeft;
+// Filter sheet: switch categories on and off (map and list).
+function showCatsOf(p) {
+  const ids = (p.categories || []).filter((id) => category(id));
+  (ids.length ? ids : [NONE]).forEach((id) => hiddenCats.delete(id));
+  saveHidden();
+}
+
+function renderFilter() {
   const counts = new Map();
-  places.forEach((p) => (p.categories || []).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1)));
-  el.innerHTML = `<button type="button" class="cat-chip${catFilter ? '' : ' on'}" data-id="" style="--c:var(--brand)">${t('filter_all')}</button>`
-    + CATEGORIES.map((c) => `<button type="button" class="cat-chip${catFilter === c.id ? ' on' : ''}" data-id="${c.id}"
-      style="--c:${c.color}">${c.icon} ${esc(catLabel(c))}${counts.get(c.id) ? ` <small>${counts.get(c.id)}</small>` : ''}</button>`).join('');
-  el.scrollLeft = scroll;
-  el.querySelectorAll('.cat-chip').forEach((b) => b.addEventListener('click', () => {
-    catFilter = b.dataset.id || null;
-    refresh(); // the map shows only this category too
+  places.forEach((p) => {
+    const ids = (p.categories || []).filter((id) => category(id));
+    (ids.length ? ids : [NONE]).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
+  });
+  const rows = [...CATEGORIES.map((c) => ({ id: c.id, icon: c.icon, color: c.color, label: catLabel(c) })),
+    { id: NONE, icon: '●', color: '#1e6fd9', label: t('no_category') }];
+  const el = $('#filter-list');
+  el.innerHTML = rows.map((r) => `
+    <button type="button" class="filter-row${hiddenCats.has(r.id) ? '' : ' on'}" data-id="${r.id}" style="--c:${r.color}">
+      <i class="f-dot"></i><span class="f-label">${r.icon} ${esc(r.label)}</span>
+      <small>${counts.get(r.id) || 0}</small><span class="switch"></span>
+    </button>`).join('');
+  el.querySelectorAll('.filter-row').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.id;
+    if (hiddenCats.has(id)) hiddenCats.delete(id); else hiddenCats.add(id);
+    saveHidden();
+    refresh();
   }));
+}
+
+function openFilter() {
+  renderFilter();
+  openSheet('#sheet-filter');
 }
 
 function toggleList(show) {
@@ -665,6 +699,12 @@ export async function initDiary(theMap, theBanner) {
   initSearch();
 
   $('#btn-add').addEventListener('click', startPickMode);
+  $('#btn-filter').addEventListener('click', openFilter);
+  $('#btn-filter-all').addEventListener('click', () => { hiddenCats.clear(); saveHidden(); refresh(); });
+  $('#btn-filter-none').addEventListener('click', () => {
+    hiddenCats = new Set([...CATEGORIES.map((c) => c.id), NONE]); saveHidden(); refresh();
+  });
+  $('#list-filter-note button').addEventListener('click', () => { toggleList(false); openFilter(); });
   $('#btn-edit-move').addEventListener('click', startMove);
   $('#btn-move-cancel').addEventListener('click', cancelMove);
   $('#btn-move-here').addEventListener('click', confirmMove);
@@ -770,16 +810,6 @@ export async function checkPhotos(onProgress) {
   }
   await refresh();
   return r;
-}
-
-// "+ Visited" / "+ Want to visit" from a trip-idea pin
-export function addFromIdea(item, status) {
-  newPlaceAt(item.lat, item.lon, {
-    name: item.name,
-    status,
-    date: status === 'wish' ? null : today(),
-    categories: POI_TO_CAT[item.cat] ? [POI_TO_CAT[item.cat]] : [],
-  });
 }
 
 export function reload() {

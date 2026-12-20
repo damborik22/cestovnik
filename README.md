@@ -46,7 +46,6 @@ the new version.
 | `js/store.js` | IndexedDB: places and photos (the only storage module) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
 | `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
-| `js/poi.js` | Trip ideas layer: castles, ruins, viewpoints, museums, peaks (OpenStreetMap via Overpass) |
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |

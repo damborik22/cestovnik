@@ -2,13 +2,12 @@
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
-import { initDiary, rerender, reload, checkPhotos, addFromIdea } from './diary.js';
+import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
-import { initPoi, CATEGORIES, enabledCategories, setCategories } from './poi.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.7.1';
+export const APP_VERSION = '0.8.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -71,22 +70,6 @@ function renderLayerOptions() {
     p.className = 'hint';
     p.textContent = t('no_key');
     box.appendChild(p);
-  }
-  // trip ideas: toggle categories
-  const ideas = $('#poi-options');
-  ideas.innerHTML = '';
-  for (const c of CATEGORIES) {
-    const b = document.createElement('button');
-    const on = enabledCategories().includes(c.key);
-    b.className = 'option poi-opt' + (on ? ' active' : '');
-    b.textContent = `${c.icon} ${t(`poi_${c.key}`)}`;
-    b.addEventListener('click', () => {
-      const cur = new Set(enabledCategories());
-      if (cur.has(c.key)) cur.delete(c.key); else cur.add(c.key);
-      setCategories([...cur]);
-      b.classList.toggle('active', cur.has(c.key));
-    });
-    ideas.appendChild(b);
   }
 }
 
@@ -339,7 +322,6 @@ const map = initMap();
 $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
-initPoi(map, addFromIdea, banner);
 initBulk(banner, reload);
 initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
 
