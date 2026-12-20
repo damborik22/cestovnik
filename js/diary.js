@@ -71,8 +71,8 @@ async function refresh() {
     const icon = L.divIcon({
       className: `pin pin-${p.status}`,
       html: `<div class="pin-body">${inner}</div>`,
-      iconSize: [30, 36],
-      iconAnchor: [15, 35],
+      iconSize: [36, 44],
+      iconAnchor: [18, 42],
     });
     const m = L.marker([p.lat, p.lon], { icon, title: p.name, riseOnHover: true })
       .addTo(map)
@@ -477,8 +477,8 @@ function showSearchResult(r) {
       <button data-status="wish">${t('add_wish')}</button>
     </div></div>`;
   resultMarker = L.marker([r.lat, r.lon], {
-    icon: L.divIcon({ className: 'pin pin-search', html: '<div class="pin-body"><span>⌕</span></div>', iconSize: [30, 36], iconAnchor: [15, 35] }),
-  }).addTo(map).bindPopup(html, { offset: [0, -30], closeButton: false }).openPopup();
+    icon: L.divIcon({ className: 'pin pin-search', html: '<div class="pin-body"><span>⌕</span></div>', iconSize: [36, 44], iconAnchor: [18, 42] }),
+  }).addTo(map).bindPopup(html, { offset: [0, -38], closeButton: false }).openPopup();
   resultMarker.getPopup().getElement()?.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
       resultMarker.remove();
@@ -626,6 +626,15 @@ export async function checkPhotos(onProgress) {
   }
   await refresh();
   return r;
+}
+
+// "+ Visited" / "+ Want to visit" from a trip-idea pin
+export function addFromIdea(item, status) {
+  newPlaceAt(item.lat, item.lon, {
+    name: item.name,
+    status,
+    date: status === 'wish' ? null : today(),
+  });
 }
 
 export function reload() {

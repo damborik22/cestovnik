@@ -301,24 +301,45 @@ body.picking .fab-stack { display: none; }
 /* ---------- pins ---------- */
 
 .pin { background: none; border: none; }
+/* Round badge + pointer. No rotation and no overflow clipping: iOS Safari
+   doesn't paint the photo inside a rotated, clipped box. */
 .pin-body {
-  width: 30px;
-  height: 30px;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   border: 2px solid #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.pin-body img, .pin-body span { transform: rotate(45deg); -webkit-touch-callout: none; }
-.thumb-missing { background: rgba(127, 127, 127, 0.35); }
-.pin-body img { width: 140%; height: 140%; object-fit: cover; }
-.pin-body span { color: #fff; font-size: 13px; line-height: 1; }
+.pin-body::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top: 5px solid #fff;
+  border-bottom: 0;
+  width: 0;
+  height: 0;
+}
+/* Leaflet's own CSS sets marker-pane images to width: auto, which made the
+   photo 480 px wide (and invisible on iPhone): force the size */
+.leaflet-container .leaflet-marker-pane .pin-body img {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  -webkit-touch-callout: none;
+}
+.pin-body span { color: #fff; font-size: 14px; line-height: 1; }
+.pin-body i.dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; display: block; }
 .pin-visited .pin-body { background: #1e6fd9; }
 .pin-wish .pin-body { background: #2e9e4f; }
-.pin-wish .pin-body { border-style: dashed; }
 .pin-search .pin-body { background: #4a4a52; }
 
 .leaflet-popup-content-wrapper { border-radius: 14px; }
@@ -488,7 +509,6 @@ body.picking .fab-stack { display: none; }
 
 .pre { white-space: pre-line; }
 #btn-check-photos { margin-top: 4px; }
-.pin-body i.dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
 
 /* ---------- stats ---------- */
 
@@ -509,3 +529,21 @@ body.picking .fab-stack { display: none; }
 .yr i { display: block; height: 8px; border-radius: 4px; background: #1e6fd9; }
 .yr b { text-align: right; }
 body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings { display: none; }
+
+/* ---------- trip ideas ---------- */
+
+.h2-sub { margin-top: 20px !important; font-size: 17px !important; }
+.poi-opt { font-size: 14px; text-align: left; padding: 11px 12px; }
+.poi { background: none; border: none; }
+.poi span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  font-size: 16px;
+  line-height: 1;
+}
+.popup .wiki { display: inline-block; margin-top: 6px; font-size: 13px; }

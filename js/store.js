@@ -234,14 +234,13 @@ export async function photoSummary(places) {
   const photos = await allPhotos();
   const cover = new Map(places.map((p) => [p.id, p.coverPhotoId]));
   const out = new Map();
+  // the cover photo if it has a preview, else the earliest photo that has one
   for (const ph of photos.sort(byTaken)) {
-    const cur = out.get(ph.placeId);
-    if (!cur) {
-      out.set(ph.placeId, { thumb: ph.thumb, count: 1, isCover: cover.get(ph.placeId) === ph.id });
-    } else {
-      cur.count += 1;
-      if (!cur.isCover && cover.get(ph.placeId) === ph.id) { cur.thumb = ph.thumb; cur.isCover = true; }
-    }
+    const cur = out.get(ph.placeId) || { thumb: null, count: 0, isCover: false };
+    out.set(ph.placeId, cur);
+    cur.count += 1;
+    if (!ph.thumb || cur.isCover) continue;
+    if (cover.get(ph.placeId) === ph.id) { cur.thumb = ph.thumb; cur.isCover = true; } else if (!cur.thumb) cur.thumb = ph.thumb;
   }
   return out;
 }
