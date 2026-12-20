@@ -1,0 +1,520 @@
+// The travel diary: pins, place detail, editor, photo viewer, list and search.
+import { t, getLang } from './i18n.js';
+import * as store from './store.js';
+import { importPhoto } from './photos.js';
+import { reverseGeocode, searchPlaces } from './geo.js';
+
+/* global L */
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let map;
+let banner;
+let places = [];
+let thumbs = new Map();     // placeId -> thumb Blob
+let counts = new Map();     // placeId -> photo count
+const markers = new Map();  // placeId -> L.Marker
+let pinUrls = [];           // object URLs used by pins (revoked on refresh)
+let filter = 'all';
+
+/* ---------------- helpers ---------------- */
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function fmtDate(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  if (!y) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString(getLang() === 'cs' ? 'cs-CZ' : 'en-GB',
+    { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function regionLine(p) {
+  return [p.municipality !== p.name ? p.municipality : null, p.region,
+    p.countryCode && p.countryCode !== 'CZ' ? p.country : null].filter(Boolean).join(', ');
+}
+
+function openSheet(id) {
+  document.querySelectorAll('.sheet').forEach((s) => s.classList.add('hidden'));
+  $(id).classList.remove('hidden');
+}
+function closeSheet(id) { $(id).classList.add('hidden'); }
+
+function tracked(urls, blob) {
+  const u = URL.createObjectURL(blob);
+  urls.push(u);
+  return u;
+}
+
+/* ---------------- pins ---------------- */
+
+async function refresh() {
+  [places, thumbs, counts] = await Promise.all([store.allPlaces(), store.firstThumbs(), store.photoCounts()]);
+  pinUrls.forEach((u) => URL.revokeObjectURL(u));
+  pinUrls = [];
+  markers.forEach((m) => m.remove());
+  markers.clear();
+  for (const p of places) {
+    const thumb = thumbs.get(p.id);
+    const inner = thumb
+      ? `<img src="${tracked(pinUrls, thumb)}" alt="">`
+      : `<span>${p.status === 'wish' ? '★' : '●'}</span>`;
+    const icon = L.divIcon({
+      className: `pin pin-${p.status}`,
+      html: `<div class="pin-body">${inner}</div>`,
+      iconSize: [40, 48],
+      iconAnchor: [20, 46],
+    });
+    const m = L.marker([p.lat, p.lon], { icon, title: p.name, riseOnHover: true })
+      .addTo(map)
+      .on('click', () => showPlace(p.id));
+    markers.set(p.id, m);
+  }
+  if (!$('#list-panel').classList.contains('hidden')) renderList();
+}
+
+/* ---------------- place detail ---------------- */
+
+let detailUrls = [];
+let viewerPhotos = [];
+let viewerIndex = 0;
+let viewerUrl = null;
+
+async function showPlace(id) {
+  const p = await store.getPlace(id);
+  if (!p) return;
+  const photos = await store.photosFor(id);
+  detailUrls.forEach((u) => URL.revokeObjectURL(u));
+  detailUrls = [];
+  viewerPhotos = photos;
+
+  const el = $('#detail-body');
+  el.innerHTML = `
+    <div class="detail-head">
+      <span class="chip chip-${p.status}">${p.status === 'wish' ? t('status_wish') : t('status_visited')}</span>
+      <h2>${esc(p.name) || t('unnamed')}</h2>
+      <p class="muted">${esc([p.date ? fmtDate(p.date) : '', regionLine(p)].filter(Boolean).join(' · '))}</p>
+    </div>
+    ${p.notes ? `<p class="notes">${esc(p.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${photos.length ? `<div class="photo-grid">${photos.map((ph, i) => `
+      <button class="ph" data-i="${i}"><img src="${tracked(detailUrls, ph.thumb)}" alt=""></button>`).join('')}
+    </div>` : ''}
+  `;
+  el.querySelectorAll('.ph').forEach((b) => b.addEventListener('click', () => openViewer(Number(b.dataset.i))));
+  $('#btn-detail-edit').onclick = () => openEditor(p, photos);
+  $('#btn-detail-nav').href = `https://mapy.com/fnc/v1/route?end=${p.lon},${p.lat}&routeType=car_fast&navigate=true`;
+  openSheet('#sheet-detail');
+  map.panTo([p.lat, p.lon]);
+}
+
+/* ---------------- photo viewer (full-size originals) ---------------- */
+
+function openViewer(i) {
+  viewerIndex = i;
+  $('#viewer').classList.remove('hidden');
+  showViewerPhoto();
+}
+
+function showViewerPhoto() {
+  const ph = viewerPhotos[viewerIndex];
+  if (!ph) return;
+  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+  viewerUrl = URL.createObjectURL(ph.blob);
+  $('#viewer-img').src = viewerUrl;
+  $('#viewer-count').textContent = `${viewerIndex + 1} / ${viewerPhotos.length}`;
+  $('#viewer-date').textContent = ph.takenAt ? fmtDate(ph.takenAt) : '';
+}
+
+function stepViewer(d) {
+  const n = viewerPhotos.length;
+  if (n < 2) return;
+  viewerIndex = (viewerIndex + d + n) % n;
+  showViewerPhoto();
+}
+
+function closeViewer() {
+  $('#viewer').classList.add('hidden');
+  $('#viewer-img').removeAttribute('src');
+  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+  viewerUrl = null;
+}
+
+function initViewer() {
+  $('#viewer-close').addEventListener('click', closeViewer);
+  $('#viewer-prev').addEventListener('click', () => stepViewer(-1));
+  $('#viewer-next').addEventListener('click', () => stepViewer(1));
+  let x0 = null;
+  const v = $('#viewer');
+  v.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  v.addEventListener('touchend', (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 50) stepViewer(dx < 0 ? 1 : -1);
+    x0 = null;
+  });
+}
+
+/* ---------------- editor ---------------- */
+
+let draft = null;          // place being edited
+let draftPhotos = [];      // [{ id?, thumb, blob?, rec?, isNew, removed }]
+let draftUrls = [];
+let saving = false;
+
+function renderDraftPhotos() {
+  draftUrls.forEach((u) => URL.revokeObjectURL(u));
+  draftUrls = [];
+  const grid = $('#edit-photos');
+  grid.innerHTML = draftPhotos.map((ph, i) => ph.removed ? '' : `
+    <div class="ph"><img src="${tracked(draftUrls, ph.thumb)}" alt="">
+      <button class="ph-del" data-i="${i}" aria-label="${t('remove')}">✕</button></div>`).join('');
+  grid.querySelectorAll('.ph-del').forEach((b) => b.addEventListener('click', () => {
+    draftPhotos[Number(b.dataset.i)].removed = true;
+    renderDraftPhotos();
+  }));
+}
+
+function setStatusSeg(status) {
+  document.querySelectorAll('#seg-status button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.status === status);
+  });
+}
+
+function openEditor(place, photos = [], staged = []) {
+  draft = { ...place };
+  draftPhotos = [
+    ...photos.map((ph) => ({ id: ph.id, thumb: ph.thumb, isNew: false, removed: false })),
+    ...staged.map((rec) => ({ thumb: rec.thumb, rec, isNew: true, removed: false })),
+  ];
+  $('#edit-title').textContent = place.id ? t('edit_place') : t('new_place');
+  $('#edit-name').value = draft.name || '';
+  $('#edit-date').value = draft.date || '';
+  $('#edit-notes').value = draft.notes || '';
+  $('#edit-where').textContent = regionLine(draft) || `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)}`;
+  setStatusSeg(draft.status || 'visited');
+  $('#btn-edit-delete').classList.toggle('hidden', !place.id);
+  renderDraftPhotos();
+  openSheet('#sheet-edit');
+}
+
+async function addFilesToDraft(files) {
+  if (!files.length) return [];
+  banner(t('processing_photos', files.length));
+  const recs = [];
+  for (const f of files) {
+    try {
+      recs.push(await importPhoto(f));
+    } catch (e) {
+      console.warn('photo import failed', f.name, e);
+    }
+  }
+  banner(null);
+  return recs;
+}
+
+async function saveDraft() {
+  if (saving) return;
+  saving = true;
+  $('#btn-edit-save').disabled = true;
+  try {
+    const status = $('#seg-status button.active')?.dataset.status || 'visited';
+    const saved = await store.savePlace({
+      ...draft,
+      name: $('#edit-name').value.trim(),
+      date: $('#edit-date').value || null,
+      notes: $('#edit-notes').value.trim(),
+      status,
+    });
+    for (const ph of draftPhotos) {
+      if (ph.isNew && !ph.removed) await store.addPhoto({ ...ph.rec, placeId: saved.id });
+      if (!ph.isNew && ph.removed) await store.deletePhoto(ph.id);
+    }
+    closeSheet('#sheet-edit');
+    await refresh();
+    await showPlace(saved.id);
+  } catch (e) {
+    console.error(e);
+    banner(t('save_failed', e.message || e), 6000);
+  } finally {
+    saving = false;
+    $('#btn-edit-save').disabled = false;
+  }
+}
+
+async function deleteDraft() {
+  if (!draft?.id) return;
+  if (!window.confirm(t('confirm_delete', draft.name || t('unnamed')))) return;
+  await store.deletePlace(draft.id);
+  closeSheet('#sheet-edit');
+  await refresh();
+}
+
+function initEditor() {
+  document.querySelectorAll('#seg-status button').forEach((b) => {
+    b.addEventListener('click', () => setStatusSeg(b.dataset.status));
+  });
+  $('#edit-photo-input').addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    const recs = await addFilesToDraft(files);
+    recs.forEach((rec) => draftPhotos.push({ thumb: rec.thumb, rec, isNew: true, removed: false }));
+    // first photos of a place without a date: use the photo date
+    if (!$('#edit-date').value) {
+      const d = recs.map((r) => r.takenAt).filter(Boolean).sort()[0];
+      if (d) $('#edit-date').value = d.slice(0, 10);
+    }
+    renderDraftPhotos();
+  });
+  $('#btn-edit-save').addEventListener('click', saveDraft);
+  $('#btn-edit-delete').addEventListener('click', deleteDraft);
+  $('#btn-edit-cancel').addEventListener('click', () => closeSheet('#sheet-edit'));
+}
+
+/* ---------------- adding places ---------------- */
+
+async function newPlaceAt(lat, lon, extra = {}, staged = []) {
+  const place = { lat, lon, status: 'visited', date: today(), name: '', notes: '', ...extra };
+  openEditor(place, [], staged);
+  // fill in the name and region in the background
+  const geo = await reverseGeocode(lat, lon);
+  if (draft && draft.lat === lat && draft.lon === lon && !draft.id) {
+    Object.assign(draft, {
+      municipality: geo.municipality || null,
+      region: geo.region || null,
+      country: geo.country || null,
+      countryCode: geo.countryCode || null,
+    });
+    if (!$('#edit-name').value && (extra.name || geo.name)) $('#edit-name').value = extra.name || geo.name;
+    $('#edit-where').textContent = regionLine(draft) || $('#edit-where').textContent;
+  }
+}
+
+function startPickMode() {
+  document.body.classList.add('picking');
+}
+function endPickMode() {
+  document.body.classList.remove('picking');
+}
+
+async function addFromPhotos(files) {
+  endPickMode();
+  const recs = await addFilesToDraft(files);
+  if (!recs.length) return;
+  const withGps = recs.find((r) => r.lat != null);
+  const c = withGps ? { lat: withGps.lat, lng: withGps.lon } : map.getCenter();
+  const date = recs.map((r) => r.takenAt).filter(Boolean).sort()[0];
+  if (!withGps) banner(t('no_photo_gps'), 5000);
+  else map.setView([c.lat, c.lng], Math.max(map.getZoom(), 13));
+  await newPlaceAt(c.lat, c.lng, { date: date ? date.slice(0, 10) : today() }, recs);
+}
+
+// Long-press on the map (touch), or right-click on desktop.
+function initLongPress() {
+  const el = map.getContainer();
+  let timer = null;
+  let start = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || e.target.closest('.leaflet-marker-icon, .leaflet-control')) { cancel(); return; }
+    const tch = e.touches[0];
+    start = { x: tch.clientX, y: tch.clientY };
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      const rect = el.getBoundingClientRect();
+      const ll = map.containerPointToLatLng([start.x - rect.left, start.y - rect.top]);
+      navigator.vibrate?.(20);
+      newPlaceAt(ll.lat, ll.lng);
+    }, 600);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (!timer || !start) return;
+    const tch = e.touches[0];
+    if (Math.hypot(tch.clientX - start.x, tch.clientY - start.y) > 10) cancel();
+  }, { passive: true });
+  el.addEventListener('touchend', cancel, { passive: true });
+  el.addEventListener('touchcancel', cancel, { passive: true });
+  map.on('contextmenu', (e) => {
+    if (e.originalEvent?.pointerType === 'touch' || 'ontouchstart' in window) return;
+    newPlaceAt(e.latlng.lat, e.latlng.lng);
+  });
+}
+
+/* ---------------- list ---------------- */
+
+let listUrls = [];
+
+function renderList() {
+  listUrls.forEach((u) => URL.revokeObjectURL(u));
+  listUrls = [];
+  const items = places
+    .filter((p) => filter === 'all' || p.status === filter)
+    .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
+  document.querySelectorAll('#seg-filter button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.filter === filter);
+  });
+  const visited = places.filter((p) => p.status === 'visited').length;
+  $('#list-summary').textContent = t('summary', visited, places.length - visited);
+  const ul = $('#list-ul');
+  if (!items.length) {
+    ul.innerHTML = `<li class="empty">${t('list_empty')}</li>`;
+    return;
+  }
+  ul.innerHTML = items.map((p) => {
+    const th = thumbs.get(p.id);
+    const n = counts.get(p.id) || 0;
+    return `<li data-id="${p.id}">
+      <div class="li-thumb li-${p.status}">${th ? `<img src="${tracked(listUrls, th)}" alt="">` : (p.status === 'wish' ? '★' : '●')}</div>
+      <div class="li-text">
+        <b>${esc(p.name) || t('unnamed')}</b>
+        <span>${esc([p.date ? fmtDate(p.date) : '', regionLine(p)].filter(Boolean).join(' · '))}</span>
+      </div>
+      ${n ? `<span class="li-count">📷 ${n}</span>` : ''}
+    </li>`;
+  }).join('');
+  ul.querySelectorAll('li[data-id]').forEach((li) => li.addEventListener('click', () => {
+    toggleList(false);
+    showPlace(li.dataset.id);
+  }));
+}
+
+function toggleList(show) {
+  $('#list-panel').classList.toggle('hidden', !show);
+  $('#btn-list').classList.toggle('active', show);
+  if (show) renderList();
+}
+
+/* ---------------- search ---------------- */
+
+let searchTimer = null;
+let searchSeq = 0;
+
+async function runSearch(q) {
+  const ul = $('#search-results');
+  const seq = ++searchSeq;
+  const ql = q.toLowerCase();
+  const mine = places.filter((p) => (p.name || '').toLowerCase().includes(ql)).slice(0, 5);
+  let remote = [];
+  let error = null;
+  try { remote = await searchPlaces(q); } catch (e) { error = e.message; }
+  if (seq !== searchSeq) return; // a newer search is running
+  const rows = [
+    ...mine.map((p) => ({ kind: 'mine', p })),
+    ...remote.map((r) => ({ kind: 'remote', r })),
+  ];
+  if (!rows.length) {
+    ul.innerHTML = `<li class="muted">${error === 'no-key' ? t('search_needs_key') : t('no_results')}</li>`;
+  } else {
+    ul.innerHTML = rows.map((row, i) => row.kind === 'mine'
+      ? `<li data-i="${i}"><span class="sr-icon">${row.p.status === 'wish' ? '★' : '●'}</span>
+          <span><b>${esc(row.p.name)}</b><small>${t('my_place')}</small></span></li>`
+      : `<li data-i="${i}"><span class="sr-icon">⌕</span>
+          <span><b>${esc(row.r.name)}</b><small>${esc(row.r.sub)}</small></span></li>`).join('')
+      + (remote.length ? '<li class="mapy-credit"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com"></li>' : '');
+  }
+  ul.classList.remove('hidden');
+  ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
+    const row = rows[Number(li.dataset.i)];
+    clearSearch();
+    if (row.kind === 'mine') {
+      showPlace(row.p.id);
+    } else {
+      showSearchResult(row.r);
+    }
+  }));
+}
+
+let resultMarker = null;
+
+function showSearchResult(r) {
+  map.setView([r.lat, r.lon], Math.max(map.getZoom(), 14));
+  if (resultMarker) resultMarker.remove();
+  const html = `<div class="popup"><b>${esc(r.name)}</b><small>${esc(r.sub)}</small>
+    <div class="popup-actions">
+      <button data-status="visited">${t('add_visited')}</button>
+      <button data-status="wish">${t('add_wish')}</button>
+    </div></div>`;
+  resultMarker = L.marker([r.lat, r.lon], {
+    icon: L.divIcon({ className: 'pin pin-search', html: '<div class="pin-body"><span>⌕</span></div>', iconSize: [40, 48], iconAnchor: [20, 46] }),
+  }).addTo(map).bindPopup(html, { offset: [0, -40], closeButton: false }).openPopup();
+  resultMarker.getPopup().getElement()?.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      resultMarker.remove();
+      resultMarker = null;
+      newPlaceAt(r.lat, r.lon, {
+        name: r.name,
+        status: b.dataset.status,
+        date: b.dataset.status === 'wish' ? null : today(),
+        municipality: r.municipality || null,
+        region: r.region || null,
+        country: r.country || null,
+        countryCode: r.countryCode || null,
+      });
+    });
+  });
+  resultMarker.on('popupclose', () => { resultMarker?.remove(); resultMarker = null; });
+}
+
+function clearSearch() {
+  $('#search-input').value = '';
+  $('#search-input').blur();
+  $('#search-results').classList.add('hidden');
+  $('#search-clear').classList.add('hidden');
+}
+
+function initSearch() {
+  const input = $('#search-input');
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    $('#search-clear').classList.toggle('hidden', !input.value);
+    clearTimeout(searchTimer);
+    if (q.length < 2) { $('#search-results').classList.add('hidden'); return; }
+    searchTimer = setTimeout(() => runSearch(q), 350);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { clearTimeout(searchTimer); if (input.value.trim()) runSearch(input.value.trim()); }
+  });
+  $('#search-clear').addEventListener('click', clearSearch);
+}
+
+/* ---------------- init ---------------- */
+
+export async function initDiary(theMap, theBanner) {
+  map = theMap;
+  banner = theBanner;
+  initViewer();
+  initEditor();
+  initLongPress();
+  initSearch();
+
+  $('#btn-add').addEventListener('click', startPickMode);
+  $('#btn-pick-cancel').addEventListener('click', endPickMode);
+  $('#btn-pick-here').addEventListener('click', () => {
+    endPickMode();
+    const c = map.getCenter();
+    newPlaceAt(c.lat, c.lng);
+  });
+  $('#pick-photo-input').addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    addFromPhotos(files);
+  });
+
+  $('#btn-list').addEventListener('click', () => toggleList($('#list-panel').classList.contains('hidden')));
+  document.querySelectorAll('#seg-filter button').forEach((b) => b.addEventListener('click', () => {
+    filter = b.dataset.filter;
+    renderList();
+  }));
+
+  await refresh();
+}
+
+export function rerender() {
+  // language changed: redraw what shows text
+  if (!$('#list-panel').classList.contains('hidden')) renderList();
+}

@@ -15,6 +15,21 @@ const STRINGS = {
     install_hint: 'Tip: v Safari klepni na Sdílet › Přidat na plochu.',
     set_outdoor: 'Turistická', set_basic: 'Základní', set_aerial: 'Letecká',
     set_winter: 'Zimní', set_osm: 'OpenStreetMap',
+    search_ph: 'Hledat místo nebo adresu', my_places: 'Moje místa', add_place: 'Přidat místo',
+    pick_hint: 'Posuň mapu tak, aby křížek byl na místě. Nebo kdekoli na mapě dlouze podrž prst.',
+    cancel: 'Zrušit', from_photos: 'Z fotek', add_here: 'Přidat sem',
+    navigate: 'Navigovat', edit: 'Upravit', name: 'Název', date: 'Datum',
+    notes: 'Poznámky', photos: 'Fotky', add_photos: 'Přidat fotky', delete_place: 'Smazat místo',
+    status_visited: 'Navštíveno', status_wish: 'Chci navštívit', filter_all: 'Vše',
+    new_place: 'Nové místo', edit_place: 'Upravit místo', unnamed: 'Bez názvu', remove: 'Odebrat',
+    processing_photos: 'Zpracovávám fotky ({0})…', save_failed: 'Uložení selhalo: {0}',
+    confirm_delete: 'Smazat „{0}“ i se všemi fotkami? Nejde to vrátit.',
+    no_photo_gps: 'Fotky nemají polohu. Místo je uprostřed mapy, v editoru ho můžeš přejmenovat.',
+    summary: 'Navštíveno {0} · Chci navštívit {1}',
+    list_empty: 'Zatím tu nic není. Klepni na + nebo dlouze podrž prst na mapě.',
+    search_needs_key: 'Hledání míst potřebuje Mapy.com API klíč (Nastavení).',
+    no_results: 'Nic nenalezeno.', my_place: 'Moje místo',
+    add_visited: '+ Navštíveno', add_wish: '+ Chci navštívit',
   },
   en: {
     layers: 'Map style', my_location: 'My location', settings: 'Settings',
@@ -31,6 +46,21 @@ const STRINGS = {
     install_hint: 'Tip: in Safari tap Share › Add to Home Screen.',
     set_outdoor: 'Outdoor', set_basic: 'Basic', set_aerial: 'Aerial',
     set_winter: 'Winter', set_osm: 'OpenStreetMap',
+    search_ph: 'Search a place or address', my_places: 'My places', add_place: 'Add place',
+    pick_hint: 'Move the map so the cross is on the spot. Or long-press anywhere on the map.',
+    cancel: 'Cancel', from_photos: 'From photos', add_here: 'Add here',
+    navigate: 'Navigate', edit: 'Edit', name: 'Name', date: 'Date',
+    notes: 'Notes', photos: 'Photos', add_photos: 'Add photos', delete_place: 'Delete place',
+    status_visited: 'Visited', status_wish: 'Want to visit', filter_all: 'All',
+    new_place: 'New place', edit_place: 'Edit place', unnamed: 'Unnamed', remove: 'Remove',
+    processing_photos: 'Processing photos ({0})…', save_failed: 'Saving failed: {0}',
+    confirm_delete: 'Delete "{0}" and all its photos? This cannot be undone.',
+    no_photo_gps: 'The photos have no location. The place is at the map centre; you can rename it in the editor.',
+    summary: 'Visited {0} · Want to visit {1}',
+    list_empty: 'Nothing here yet. Tap + or long-press on the map.',
+    search_needs_key: 'Place search needs the Mapy.com API key (Settings).',
+    no_results: 'No results.', my_place: 'My place',
+    add_visited: '+ Visited', add_wish: '+ Want to visit',
   },
 };
 
@@ -56,6 +86,7 @@ export function applyI18n(root = document) {
   document.documentElement.lang = lang;
   root.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   root.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+  root.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   root.querySelectorAll('[data-i18n-title]').forEach((el) => {
     el.title = t(el.dataset.i18nTitle);
     el.setAttribute('aria-label', el.title);

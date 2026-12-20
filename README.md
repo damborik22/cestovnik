@@ -33,6 +33,10 @@ the new version.
 | `index.html`, `manifest.webmanifest` | App entry and home-screen metadata |
 | `js/app.js` | Startup, buttons, sheets |
 | `js/map.js` | Leaflet map, Mapy.com layers, my location |
+| `js/diary.js` | Pins, place detail and editor, photo viewer, list, search |
+| `js/store.js` | IndexedDB: places and photos (the only storage module) |
+| `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
+| `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
 | `sw.js` | Offline cache for the app and viewed map tiles |

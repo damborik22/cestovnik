@@ -2,8 +2,9 @@
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
+import { initDiary, rerender } from './diary.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -26,7 +27,8 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
-  sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheets(); });
+  // the editor only closes with its buttons, so a stray tap can't lose a draft
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && sheet.id !== 'sheet-edit') closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 
@@ -91,7 +93,7 @@ function openSettings() {
 }
 
 document.querySelectorAll('#seg-lang button').forEach((b) => {
-  b.addEventListener('click', () => { setLang(b.dataset.lang); renderLangSeg(); });
+  b.addEventListener('click', () => { setLang(b.dataset.lang); renderLangSeg(); rerender(); });
 });
 
 $('#btn-save-settings').addEventListener('click', () => {
@@ -107,11 +109,12 @@ $('#btn-save-settings').addEventListener('click', () => {
 
 applyI18n();
 $('#app-version').textContent = APP_VERSION;
-initMap();
+const map = initMap();
 
 $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
+initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
 
 const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 

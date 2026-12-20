@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + map tiles you have already viewed.
  * Bump VERSION whenever any shell file changes.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `shell-${VERSION}`;
 const TILE_CACHE = 'tiles';
 const TILE_LIMIT = 8000;
@@ -14,6 +14,10 @@ const SHELL = [
   'js/i18n.js',
   'js/map.js',
   'js/settings.js',
+  'js/store.js',
+  'js/photos.js',
+  'js/geo.js',
+  'js/diary.js',
   'vendor/leaflet.js',
   'vendor/leaflet.css',
   'manifest.webmanifest',
