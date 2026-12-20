@@ -235,8 +235,8 @@ body { position: relative; }
 
 .fab-primary { width: 60px; height: 60px; margin-left: -6px; background: var(--brand); color: #fff; }
 
-#crosshair, #pick-bar { display: none; }
-body.picking #crosshair {
+#crosshair, #pick-bar, #move-bar { display: none; }
+body.picking #crosshair, body.moving #crosshair {
   display: block;
   position: absolute;
   left: 50%;
@@ -251,7 +251,7 @@ body.picking #crosshair {
     linear-gradient(var(--brand), var(--brand)) center / 100% 2px no-repeat;
   filter: drop-shadow(0 0 2px #fff);
 }
-body.picking #pick-bar {
+body.picking #pick-bar, body.moving #move-bar {
   display: block;
   position: absolute;
   left: 0;
@@ -263,7 +263,20 @@ body.picking #pick-bar {
   box-shadow: var(--shadow);
   border-radius: 18px 18px 0 0;
 }
-body.picking .fab-stack { display: none; }
+body.picking .fab-stack, body.moving .fab-stack, body.moving #topbar, body.moving #search-results { display: none !important; }
+/* while moving, pins and popups can't be tapped (they would open other sheets) */
+body.moving .leaflet-marker-pane, body.moving .leaflet-popup-pane { pointer-events: none; }
+body.moving .leaflet-marker-pane * { pointer-events: none !important; }
+#move-bar p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+.move-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.move-actions > * { margin: 0 !important; }
+.where-row { display: flex; align-items: center; gap: 10px; margin: -8px 0 12px; }
+.where-row #edit-where { flex: 1; min-width: 0; margin: 0; }
+.btn-mini {
+  flex: none; border: 1px solid var(--line, #ddd); background: var(--card); color: var(--brand);
+  border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 600;
+}
+.move-origin { border-radius: 50%; background: rgba(120,120,128,.35); border: 2px dashed #666; }
 #pick-bar p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
 .pick-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .pick-actions > * { margin: 0 !important; }

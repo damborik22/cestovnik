@@ -76,7 +76,7 @@ async function refresh() {
     });
     const m = L.marker([p.lat, p.lon], { icon, title: p.name, riseOnHover: true })
       .addTo(map)
-      .on('click', () => showPlace(p.id));
+      .on('click', () => { if (!moving) showPlace(p.id); });
     markers.set(p.id, m);
   }
   if (!$('#list-panel').classList.contains('hidden')) renderList();
@@ -90,6 +90,7 @@ let viewerIndex = 0;
 let viewerUrl = null;
 
 async function showPlace(id) {
+  if (moving) return;
   const p = await store.getPlace(id);
   if (!p) return;
   const photos = await store.photosFor(id);
@@ -210,6 +211,7 @@ function stagedEntry(rec) {
 }
 
 function openEditor(place, photos = [], staged = []) {
+  if (moving) return;
   draft = { ...place };
   draftPhotos = [
     ...photos.map((ph) => ({ id: ph.id, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
@@ -269,6 +271,7 @@ async function saveDraft() {
     closeSheet('#sheet-edit');
     await refresh();
     await showPlace(saved.id);
+    if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
   } catch (e) {
     console.error(e);
     const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
@@ -316,6 +319,7 @@ function initEditor() {
 /* ---------------- adding places ---------------- */
 
 async function newPlaceAt(lat, lon, extra = {}, staged = []) {
+  if (moving) return;
   const place = { lat, lon, status: 'visited', date: today(), name: '', notes: '', ...extra };
   openEditor(place, [], staged);
   // fill in the name and region in the background
@@ -332,6 +336,79 @@ async function newPlaceAt(lat, lon, extra = {}, staged = []) {
     if (!$('#edit-name').value && (extra.name || geo.name)) $('#edit-name').value = extra.name || geo.name;
     $('#edit-where').textContent = regionLine(draft) || $('#edit-where').textContent;
   }
+}
+
+/* ---------------- moving a place ---------------- */
+
+// The editor is hidden (not closed, so unsaved changes and photos stay),
+// the map is centred on the place and the crosshair marks the new spot.
+// The move is kept when the editor is saved.
+let moving = false;
+let moveOrigin = null;
+let moveView = null;
+let moveSeq = 0;
+
+function startMove() {
+  if (!draft || moving || saving) return;
+  moving = true;
+  document.activeElement?.blur?.(); // iOS keeps the keyboard up otherwise
+  clearSearch();
+  moveView = { center: map.getCenter(), zoom: map.getZoom() };
+  map.closePopup();
+  $('#sheet-edit').classList.add('hidden');
+  moveOrigin = L.marker([draft.lat, draft.lon], {
+    icon: L.divIcon({ className: 'move-origin', iconSize: [18, 18], iconAnchor: [9, 9] }),
+    interactive: false,
+    keyboard: false,
+  }).addTo(map);
+  if (draft.id) markers.get(draft.id)?.setOpacity(0.4);
+  map.setView([draft.lat, draft.lon], Math.max(map.getZoom(), 15), { animate: false });
+  document.body.classList.add('moving');
+}
+
+function endMove() {
+  moving = false;
+  document.body.classList.remove('moving');
+  moveOrigin?.remove();
+  moveOrigin = null;
+  if (draft?.id) markers.get(draft.id)?.setOpacity(1);
+  $('#sheet-edit').classList.remove('hidden');
+}
+
+function cancelMove() {
+  if (moveView) map.setView(moveView.center, moveView.zoom, { animate: false });
+  endMove();
+}
+
+async function confirmMove() {
+  const c = map.getCenter().wrap();
+  endMove();
+  const lat = Math.round(c.lat * 1e6) / 1e6;
+  const lon = Math.round(c.lng * 1e6) / 1e6;
+  const target = draft;
+  // the old municipality/region no longer apply; the background check fills them in later if we're offline
+  Object.assign(target, {
+    lat, lon,
+    municipality: null, region: null, district: null, regions: [],
+    country: null, countryCode: null, regionChecked: false, krajChecked: false,
+  });
+  $('#edit-where').textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  const seq = ++moveSeq;
+  const geo = await reverseGeocode(lat, lon);
+  if (seq !== moveSeq || draft !== target || target.lat !== lat || target.lon !== lon) return;
+  if (!geo.region && !geo.country) return;
+  Object.assign(target, {
+    municipality: geo.municipality || null,
+    region: geo.region || null,
+    district: geo.district || null,
+    regions: geo.regions || [],
+    country: geo.country || null,
+    countryCode: geo.countryCode || null,
+    regionChecked: true,
+    krajChecked: true,
+  });
+  if (!$('#edit-name').value && geo.name) $('#edit-name').value = geo.name;
+  $('#edit-where').textContent = regionLine(target) || $('#edit-where').textContent;
 }
 
 function startPickMode() {
@@ -361,7 +438,7 @@ function initLongPress() {
   const cancel = () => { clearTimeout(timer); timer = null; armed = null; };
   el.addEventListener('touchstart', (e) => {
     cancel();
-    if (e.touches.length !== 1
+    if (moving || e.touches.length !== 1
       || e.target.closest('.leaflet-marker-icon, .leaflet-control, .leaflet-popup')) return;
     const tch = e.touches[0];
     start = { x: tch.clientX, y: tch.clientY };
@@ -388,6 +465,7 @@ function initLongPress() {
   });
   el.addEventListener('touchcancel', cancel, { passive: true });
   map.on('contextmenu', (e) => {
+    if (moving) return;
     if (e.originalEvent?.pointerType === 'touch' || 'ontouchstart' in window) return;
     newPlaceAt(e.latlng.lat, e.latlng.lng);
   });
@@ -541,6 +619,9 @@ export async function initDiary(theMap, theBanner) {
   initSearch();
 
   $('#btn-add').addEventListener('click', startPickMode);
+  $('#btn-edit-move').addEventListener('click', startMove);
+  $('#btn-move-cancel').addEventListener('click', cancelMove);
+  $('#btn-move-here').addEventListener('click', confirmMove);
   $('#btn-pick-cancel').addEventListener('click', endPickMode);
   $('#btn-pick-here').addEventListener('click', () => {
     endPickMode();
@@ -577,14 +658,16 @@ async function backfillRegions() {
     for (const p of todo) {
       const geo = await reverseGeocode(p.lat, p.lon);
       if (!geo.region && !geo.country) continue; // no key or offline: try again later
+      const cur = await store.getPlaceRaw(p.id); // may have been edited or moved meanwhile
+      if (!cur || cur.deletedAt || cur.lat !== p.lat || cur.lon !== p.lon) continue;
       await store.putPlace({
-        ...p,
-        municipality: p.municipality || geo.municipality || null,
-        region: geo.region || p.region || null,
-        district: geo.district || p.district || null,
+        ...cur,
+        municipality: cur.municipality || geo.municipality || null,
+        region: geo.region || cur.region || null,
+        district: geo.district || cur.district || null,
         regions: geo.regions || [],
-        country: p.country || geo.country || null,
-        countryCode: p.countryCode || geo.countryCode || null,
+        country: cur.country || geo.country || null,
+        countryCode: cur.countryCode || geo.countryCode || null,
         regionChecked: true,
         krajChecked: true,
       });

@@ -45,6 +45,15 @@
     </div>
   </div>
 
+  <!-- Move mode: put the place on the crosshair -->
+  <div id="move-bar">
+    <p data-i18n="move_hint">Posuň mapu tak, aby křížek byl na novém místě.</p>
+    <div class="move-actions">
+      <button id="btn-move-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
+      <button id="btn-move-here" class="btn-primary" data-i18n="move_here">Přesunout sem</button>
+    </div>
+  </div>
+
   <div id="banner" class="banner hidden"></div>
 
   <div class="fab-stack">
@@ -155,7 +164,10 @@
   <div id="sheet-edit" class="sheet sheet-tall hidden" role="dialog">
     <div class="sheet-card">
       <h2 id="edit-title"></h2>
-      <p id="edit-where" class="muted"></p>
+      <div class="where-row">
+        <p id="edit-where" class="muted"></p>
+        <button id="btn-edit-move" type="button" class="btn-mini">📍 <span data-i18n="move">Přesunout</span></button>
+      </div>
       <div class="seg" id="seg-status">
         <button data-status="visited" data-i18n="status_visited">Navštíveno</button>
         <button data-status="wish" data-i18n="status_wish">Chci navštívit</button>
