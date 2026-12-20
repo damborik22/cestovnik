@@ -13,8 +13,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
 let map;
 let banner;
 let places = [];
-let thumbs = new Map();     // placeId -> thumb Blob
-let counts = new Map();     // placeId -> photo count
+let summary = new Map();    // placeId -> { thumb, count }
 const markers = new Map();  // placeId -> L.Marker
 let pinUrls = [];           // object URLs used by pins (revoked on refresh)
 let filter = 'all';
@@ -45,7 +44,10 @@ function openSheet(id) {
 }
 function closeSheet(id) { $(id).classList.add('hidden'); }
 
+// An object URL that is revoked on the next redraw. A missing thumbnail
+// (the photo couldn't be decoded) gives an empty image.
 function tracked(urls, blob) {
+  if (!blob) return 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
   const u = URL.createObjectURL(blob);
   urls.push(u);
   return u;
@@ -54,21 +56,22 @@ function tracked(urls, blob) {
 /* ---------------- pins ---------------- */
 
 async function refresh() {
-  [places, thumbs, counts] = await Promise.all([store.allPlaces(), store.firstThumbs(), store.photoCounts()]);
+  places = await store.allPlaces();
+  summary = await store.photoSummary(places);
   pinUrls.forEach((u) => URL.revokeObjectURL(u));
   pinUrls = [];
   markers.forEach((m) => m.remove());
   markers.clear();
   for (const p of places) {
-    const thumb = thumbs.get(p.id);
+    const thumb = summary.get(p.id)?.thumb;
     const inner = thumb
       ? `<img src="${tracked(pinUrls, thumb)}" alt="">`
       : `<span>${p.status === 'wish' ? '★' : '●'}</span>`;
     const icon = L.divIcon({
       className: `pin pin-${p.status}`,
       html: `<div class="pin-body">${inner}</div>`,
-      iconSize: [40, 48],
-      iconAnchor: [20, 46],
+      iconSize: [30, 36],
+      iconAnchor: [15, 35],
     });
     const m = L.marker([p.lat, p.lon], { icon, title: p.name, riseOnHover: true })
       .addTo(map)
@@ -120,11 +123,17 @@ function openViewer(i) {
   showViewerPhoto();
 }
 
-function showViewerPhoto() {
+async function showViewerPhoto() {
   const ph = viewerPhotos[viewerIndex];
   if (!ph) return;
+  const idx = viewerIndex;
   if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-  viewerUrl = URL.createObjectURL(ph.blob);
+  viewerUrl = null;
+  // show the thumbnail at once, then swap in the full-size original
+  $('#viewer-img').src = tracked(detailUrls, ph.thumb);
+  const blob = await store.getOriginal(ph.id);
+  if (!blob || idx !== viewerIndex || $('#viewer').classList.contains('hidden')) return;
+  viewerUrl = URL.createObjectURL(blob);
   $('#viewer-img').src = viewerUrl;
   $('#viewer-count').textContent = `${viewerIndex + 1} / ${viewerPhotos.length}`;
   $('#viewer-date').textContent = ph.takenAt ? fmtDate(ph.takenAt) : '';
@@ -162,7 +171,7 @@ function initViewer() {
 /* ---------------- editor ---------------- */
 
 let draft = null;          // place being edited
-let draftPhotos = [];      // [{ id?, thumb, blob?, rec?, isNew, removed }]
+let draftPhotos = [];      // [{ id, thumb, takenAt, file?, meta?, isNew, removed }]
 let draftUrls = [];
 let saving = false;
 
@@ -185,11 +194,15 @@ function setStatusSeg(status) {
   });
 }
 
+function stagedEntry(rec) {
+  return { id: rec.meta.id, thumb: rec.meta.thumb, takenAt: rec.meta.takenAt, file: rec.file, meta: rec.meta, isNew: true, removed: false };
+}
+
 function openEditor(place, photos = [], staged = []) {
   draft = { ...place };
   draftPhotos = [
-    ...photos.map((ph) => ({ id: ph.id, thumb: ph.thumb, isNew: false, removed: false })),
-    ...staged.map((rec) => ({ thumb: rec.thumb, rec, isNew: true, removed: false })),
+    ...photos.map((ph) => ({ id: ph.id, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
+    ...staged.map(stagedEntry),
   ];
   $('#edit-title').textContent = place.id ? t('edit_place') : t('new_place');
   $('#edit-name').value = draft.name || '';
@@ -206,14 +219,9 @@ async function addFilesToDraft(files) {
   if (!files.length) return [];
   banner(t('processing_photos', files.length));
   const recs = [];
-  for (const f of files) {
-    try {
-      recs.push(await importPhoto(f));
-    } catch (e) {
-      console.warn('photo import failed', f.name, e);
-    }
-  }
-  banner(null);
+  for (const f of files) recs.push(await importPhoto(f));
+  const noPreview = recs.filter((r) => !r.meta.thumb).length;
+  banner(noPreview ? t('no_preview', noPreview) : null, noPreview ? 5000 : 0);
   return recs;
 }
 
@@ -223,23 +231,37 @@ async function saveDraft() {
   $('#btn-edit-save').disabled = true;
   try {
     const status = $('#seg-status button.active')?.dataset.status || 'visited';
+    const kept = draftPhotos.filter((ph) => !ph.removed);
+    const coverOk = kept.some((ph) => ph.id === draft.coverPhotoId);
+    const cover = coverOk ? draft.coverPhotoId
+      : ([...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'))[0]?.id || null);
     const saved = await store.savePlace({
       ...draft,
       name: $('#edit-name').value.trim(),
       date: $('#edit-date').value || null,
       notes: $('#edit-notes').value.trim(),
       status,
+      coverPhotoId: cover,
     });
+    // from here on a retried save updates this place instead of creating another
+    draft = saved;
     for (const ph of draftPhotos) {
-      if (ph.isNew && !ph.removed) await store.addPhoto({ ...ph.rec, placeId: saved.id });
-      if (!ph.isNew && ph.removed) await store.deletePhoto(ph.id);
+      if (ph.isNew && !ph.removed) {
+        const data = await ph.file.arrayBuffer(); // one original in memory at a time
+        await store.addPhoto({ ...ph.meta, placeId: saved.id }, data);
+        ph.isNew = false;
+      } else if (!ph.isNew && ph.removed && !ph.deleted) {
+        await store.deletePhoto(ph.id);
+        ph.deleted = true;
+      }
     }
     closeSheet('#sheet-edit');
     await refresh();
     await showPlace(saved.id);
   } catch (e) {
     console.error(e);
-    banner(t('save_failed', e.message || e), 6000);
+    const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
+    banner(full ? t('storage_full') : t('save_failed', e.message || e), 8000);
   } finally {
     saving = false;
     $('#btn-edit-save').disabled = false;
@@ -249,9 +271,14 @@ async function saveDraft() {
 async function deleteDraft() {
   if (!draft?.id) return;
   if (!window.confirm(t('confirm_delete', draft.name || t('unnamed')))) return;
-  await store.deletePlace(draft.id);
-  closeSheet('#sheet-edit');
-  await refresh();
+  try {
+    await store.deletePlace(draft.id);
+    closeSheet('#sheet-edit');
+    await refresh();
+  } catch (e) {
+    console.error(e);
+    banner(t('save_failed', e.message || e), 6000);
+  }
 }
 
 function initEditor() {
@@ -262,10 +289,10 @@ function initEditor() {
     const files = [...e.target.files];
     e.target.value = '';
     const recs = await addFilesToDraft(files);
-    recs.forEach((rec) => draftPhotos.push({ thumb: rec.thumb, rec, isNew: true, removed: false }));
+    recs.forEach((rec) => draftPhotos.push(stagedEntry(rec)));
     // first photos of a place without a date: use the photo date
     if (!$('#edit-date').value) {
-      const d = recs.map((r) => r.takenAt).filter(Boolean).sort()[0];
+      const d = recs.map((r) => r.meta.takenAt).filter(Boolean).sort()[0];
       if (d) $('#edit-date').value = d.slice(0, 10);
     }
     renderDraftPhotos();
@@ -305,9 +332,9 @@ async function addFromPhotos(files) {
   endPickMode();
   const recs = await addFilesToDraft(files);
   if (!recs.length) return;
-  const withGps = recs.find((r) => r.lat != null);
-  const c = withGps ? { lat: withGps.lat, lng: withGps.lon } : map.getCenter();
-  const date = recs.map((r) => r.takenAt).filter(Boolean).sort()[0];
+  const withGps = recs.find((r) => r.meta.lat != null);
+  const c = withGps ? { lat: withGps.meta.lat, lng: withGps.meta.lon } : map.getCenter();
+  const date = recs.map((r) => r.meta.takenAt).filter(Boolean).sort()[0];
   if (!withGps) banner(t('no_photo_gps'), 5000);
   else map.setView([c.lat, c.lng], Math.max(map.getZoom(), 13));
   await newPlaceAt(c.lat, c.lng, { date: date ? date.slice(0, 10) : today() }, recs);
@@ -318,26 +345,35 @@ function initLongPress() {
   const el = map.getContainer();
   let timer = null;
   let start = null;
-  const cancel = () => { clearTimeout(timer); timer = null; };
+  let armed = null; // latlng ready to add once the finger lifts
+  const cancel = () => { clearTimeout(timer); timer = null; armed = null; };
   el.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || e.target.closest('.leaflet-marker-icon, .leaflet-control')) { cancel(); return; }
+    cancel();
+    if (e.touches.length !== 1
+      || e.target.closest('.leaflet-marker-icon, .leaflet-control, .leaflet-popup')) return;
     const tch = e.touches[0];
     start = { x: tch.clientX, y: tch.clientY };
-    cancel();
     timer = setTimeout(() => {
       timer = null;
       const rect = el.getBoundingClientRect();
-      const ll = map.containerPointToLatLng([start.x - rect.left, start.y - rect.top]);
+      armed = map.containerPointToLatLng([start.x - rect.left, start.y - rect.top]);
       navigator.vibrate?.(20);
-      newPlaceAt(ll.lat, ll.lng);
     }, 600);
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
-    if (!timer || !start) return;
+    if ((!timer && !armed) || !start) return;
     const tch = e.touches[0];
     if (Math.hypot(tch.clientX - start.x, tch.clientY - start.y) > 10) cancel();
   }, { passive: true });
-  el.addEventListener('touchend', cancel, { passive: true });
+  // open the editor on release, so lifting the finger can't tap a button in it
+  el.addEventListener('touchend', (e) => {
+    const ll = armed;
+    cancel();
+    if (ll) {
+      e.preventDefault();
+      newPlaceAt(ll.lat, ll.lng);
+    }
+  });
   el.addEventListener('touchcancel', cancel, { passive: true });
   map.on('contextmenu', (e) => {
     if (e.originalEvent?.pointerType === 'touch' || 'ontouchstart' in window) return;
@@ -366,8 +402,8 @@ function renderList() {
     return;
   }
   ul.innerHTML = items.map((p) => {
-    const th = thumbs.get(p.id);
-    const n = counts.get(p.id) || 0;
+    const th = summary.get(p.id)?.thumb;
+    const n = summary.get(p.id)?.count || 0;
     return `<li data-id="${p.id}">
       <div class="li-thumb li-${p.status}">${th ? `<img src="${tracked(listUrls, th)}" alt="">` : (p.status === 'wish' ? '★' : '●')}</div>
       <div class="li-text">
@@ -440,8 +476,8 @@ function showSearchResult(r) {
       <button data-status="wish">${t('add_wish')}</button>
     </div></div>`;
   resultMarker = L.marker([r.lat, r.lon], {
-    icon: L.divIcon({ className: 'pin pin-search', html: '<div class="pin-body"><span>⌕</span></div>', iconSize: [40, 48], iconAnchor: [20, 46] }),
-  }).addTo(map).bindPopup(html, { offset: [0, -40], closeButton: false }).openPopup();
+    icon: L.divIcon({ className: 'pin pin-search', html: '<div class="pin-body"><span>⌕</span></div>', iconSize: [30, 36], iconAnchor: [15, 35] }),
+  }).addTo(map).bindPopup(html, { offset: [0, -30], closeButton: false }).openPopup();
   resultMarker.getPopup().getElement()?.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
       resultMarker.remove();

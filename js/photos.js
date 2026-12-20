@@ -1,6 +1,8 @@
 // Photo import: keeps the original file untouched, makes a small thumbnail
 // for lists and pins, and reads the date and GPS position from EXIF.
 
+import { uuid } from './store.js';
+
 const THUMB_PX = 480;
 
 /* ---------------- EXIF (JPEG only, just what we need) ---------------- */
@@ -106,40 +108,56 @@ function loadImage(blob) {
 
 async function makeThumb(blob) {
   // the browser applies the EXIF rotation when decoding
-  const img = await loadImage(blob);
+  let img = await loadImage(blob);
   const w = img.naturalWidth;
   const h = img.naturalHeight;
   const scale = Math.min(1, THUMB_PX / Math.max(w, h));
-  const canvas = document.createElement('canvas');
+  let canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  img.src = '';
+  img = null; // let iOS free the full-size bitmap early
   const thumb = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
-  canvas.width = canvas.height = 0; // free memory early on iOS
+  canvas.width = canvas.height = 0;
+  canvas = null;
   return { thumb, width: w, height: h };
 }
 
 /* ---------------- public ---------------- */
 
-// Returns a photo record (without id/placeId) ready for store.addPhoto.
+// Returns { meta, file }: meta is the photo record for store.addPhoto (with its
+// id already set, so a retried save can't duplicate it), file is the original.
+// The original is read into memory only when it is saved.
 export async function importPhoto(file) {
-  let meta = null;
+  let exif = null;
   try {
     // EXIF sits at the start of the file; 256 kB is plenty
-    meta = readExif(await file.slice(0, 256 * 1024).arrayBuffer());
+    exif = readExif(await file.slice(0, 256 * 1024).arrayBuffer());
   } catch { /* no EXIF */ }
-  const { thumb, width, height } = await makeThumb(file);
+  let thumb = null;
+  let width = null;
+  let height = null;
+  try {
+    ({ thumb, width, height } = await makeThumb(file));
+  } catch (e) {
+    // keep the original even if we can't make a preview
+    console.warn('thumbnail failed', file.name, e);
+  }
   return {
-    blob: file, // the original, never resized or recompressed
-    thumb,
-    name: file.name || 'photo.jpg',
-    type: file.type || 'image/jpeg',
-    size: file.size,
-    width,
-    height,
-    takenAt: exifDateToIso(meta?.dateTime)
-      || (file.lastModified ? new Date(file.lastModified).toISOString() : null),
-    lat: meta?.lat ?? null,
-    lon: meta?.lon ?? null,
+    file,
+    meta: {
+      id: uuid(),
+      thumb: thumb || null,
+      name: file.name || 'photo.jpg',
+      type: file.type || 'image/jpeg',
+      size: file.size,
+      width,
+      height,
+      // EXIF only: on iOS the file date is usually the moment you picked it
+      takenAt: exifDateToIso(exif?.dateTime),
+      lat: exif?.lat ?? null,
+      lon: exif?.lon ?? null,
+    },
   };
 }

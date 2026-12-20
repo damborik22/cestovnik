@@ -30,6 +30,9 @@ const STRINGS = {
     search_needs_key: 'Hledání míst potřebuje Mapy.com API klíč (Nastavení).',
     no_results: 'Nic nenalezeno.', my_place: 'Moje místo',
     add_visited: '+ Navštíveno', add_wish: '+ Chci navštívit',
+    no_preview: 'U {0} fotek nejde udělat náhled. Originály se uloží i tak.',
+    storage_full: 'V telefonu došlo místo pro aplikaci. Nic dalšího se neuložilo; uvolni místo a zkus to znovu.',
+    not_persistent: 'Pozor: iOS zatím nepovolil trvalé úložiště. Dokud nebude záloha, nemaž aplikaci z plochy.',
   },
   en: {
     layers: 'Map style', my_location: 'My location', settings: 'Settings',
@@ -61,6 +64,9 @@ const STRINGS = {
     search_needs_key: 'Place search needs the Mapy.com API key (Settings).',
     no_results: 'No results.', my_place: 'My place',
     add_visited: '+ Visited', add_wish: '+ Want to visit',
+    no_preview: 'Could not make a preview for {0} photos. The originals are saved anyway.',
+    storage_full: 'The phone has run out of space for the app. Nothing more was saved; free some space and try again.',
+    not_persistent: 'Note: iOS has not granted persistent storage yet. Until backups exist, do not remove the app from the home screen.',
   },
 };
 

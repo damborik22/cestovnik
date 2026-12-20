@@ -39,7 +39,7 @@ the new version.
 | `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
-| `sw.js` | Offline cache for the app and viewed map tiles |
+| `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
 | `vendor/` | Leaflet 1.9.4 |
 
 Map data © Seznam.cz a.s. and others, © OpenStreetMap contributors.

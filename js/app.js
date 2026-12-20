@@ -4,9 +4,22 @@ import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
 import { initDiary, rerender } from './diary.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.2.1';
 
 const $ = (sel) => document.querySelector(sel);
+
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+// In the home-screen app iOS reports a viewport that is short by the status
+// bar height, leaving a black strip at the bottom. The screen height is right.
+function fitScreen() {
+  if (!standalone) return;
+  const h = window.matchMedia('(orientation: portrait)').matches
+    ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  document.documentElement.style.setProperty('--app-h', `${h}px`);
+}
+fitScreen();
+window.addEventListener('resize', fitScreen);
 
 /* ---------------- banner ---------------- */
 
@@ -116,8 +129,6 @@ $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openShe
 $('#btn-settings').addEventListener('click', openSettings);
 initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
 
-const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-
 if (!settings.mapyKey) {
   banner(t('no_key'), 6000);
 } else if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) {
@@ -126,7 +137,12 @@ if (!settings.mapyKey) {
 
 // Ask the browser to keep our data (places, photos) even when space is low.
 // Safari grants this to home-screen apps.
-navigator.storage?.persist?.().catch(() => {});
+navigator.storage?.persist?.().then((ok) => {
+  if (!ok && standalone && !localStorage.getItem('warnedPersist')) {
+    localStorage.setItem('warnedPersist', '1');
+    banner(t('not_persistent'), 8000);
+  }
+}).catch(() => {});
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e));

@@ -20,7 +20,9 @@
 
 html, body {
   margin: 0;
-  height: 100%;
+  /* --app-h is set from screen.height in the home-screen app: iOS reports a
+     viewport that is short by the status bar height there */
+  height: var(--app-h, 100%);
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);
@@ -29,14 +31,15 @@ html, body {
   overscroll-behavior: none;
 }
 
-#map { position: fixed; inset: 0; }
+body { position: relative; }
+#map { position: absolute; inset: 0; }
 
 .hidden { display: none !important; }
 
 /* ---------- floating buttons ---------- */
 
 .fab-stack {
-  position: fixed;
+  position: absolute;
   right: calc(12px + var(--safe-right));
   bottom: calc(28px + var(--safe-bottom));
   display: flex;
@@ -63,7 +66,7 @@ html, body {
 /* ---------- banner ---------- */
 
 .banner {
-  position: fixed;
+  position: absolute;
   top: calc(12px + var(--safe-top));
   left: calc(12px + var(--safe-left));
   right: calc(12px + var(--safe-right));
@@ -80,7 +83,7 @@ html, body {
 /* ---------- bottom sheets ---------- */
 
 .sheet {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 1200;
   background: rgba(0, 0, 0, 0.35);
@@ -171,7 +174,7 @@ html, body {
 /* ---------- top bar & search ---------- */
 
 #topbar {
-  position: fixed;
+  position: absolute;
   top: calc(10px + var(--safe-top));
   left: calc(12px + var(--safe-left));
   right: calc(12px + var(--safe-right));
@@ -204,7 +207,7 @@ html, body {
 #search-clear { border: none; background: none; color: var(--muted); font-size: 16px; padding: 6px; }
 
 #search-results {
-  position: fixed;
+  position: absolute;
   top: calc(66px + var(--safe-top));
   left: calc(12px + var(--safe-left));
   right: calc(12px + var(--safe-right));
@@ -235,7 +238,7 @@ html, body {
 #crosshair, #pick-bar { display: none; }
 body.picking #crosshair {
   display: block;
-  position: fixed;
+  position: absolute;
   left: 50%;
   top: 50%;
   width: 44px;
@@ -250,7 +253,7 @@ body.picking #crosshair {
 }
 body.picking #pick-bar {
   display: block;
-  position: fixed;
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
@@ -299,19 +302,20 @@ body.picking .fab-stack { display: none; }
 
 .pin { background: none; border: none; }
 .pin-body {
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
-  border: 3px solid #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   display: grid;
   place-items: center;
 }
-.pin-body img, .pin-body span { transform: rotate(45deg); }
+.pin-body img, .pin-body span { transform: rotate(45deg); -webkit-touch-callout: none; }
+.thumb-missing { background: rgba(127, 127, 127, 0.35); }
 .pin-body img { width: 140%; height: 140%; object-fit: cover; }
-.pin-body span { color: #fff; font-size: 18px; line-height: 1; }
+.pin-body span { color: #fff; font-size: 13px; line-height: 1; }
 .pin-visited .pin-body { background: #e0533f; }
 .pin-wish .pin-body { background: #f2a516; }
 .pin-wish .pin-body { border-style: dashed; }
@@ -396,7 +400,7 @@ body.picking .fab-stack { display: none; }
 /* ---------- list ---------- */
 
 #list-panel {
-  position: fixed;
+  position: absolute;
   inset: 0;
   top: calc(68px + var(--safe-top));
   z-index: 950;
@@ -439,7 +443,7 @@ body.picking .fab-stack { display: none; }
 /* ---------- photo viewer ---------- */
 
 #viewer {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 1500;
   background: #000;

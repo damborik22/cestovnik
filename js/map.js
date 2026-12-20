@@ -63,7 +63,6 @@ export function initMap() {
   map = L.map('map', {
     zoomControl: false,
     attributionControl: true,
-    tap: true,
   }).setView(view ? [view.lat, view.lng] : CZ_CENTER, view ? view.zoom : CZ_ZOOM);
 
   map.attributionControl.setPrefix(false);
