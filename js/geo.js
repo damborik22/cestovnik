@@ -4,13 +4,18 @@ import { getLang } from './i18n.js';
 
 const API = 'https://api.mapy.com/v1';
 
+// Mapy.com lists several regional.region levels (okres, kraj, ...): keep
+// them all, and use the kraj as "region" when there is one.
 function regional(item) {
-  const out = {};
+  const out = { regions: [] };
   for (const r of item.regionalStructure || []) {
     if (r.type === 'regional.municipality' && !out.municipality) out.municipality = r.name;
-    if (r.type === 'regional.region' && !out.region) out.region = r.name;
+    if (r.type === 'regional.region') out.regions.push(r.name);
     if (r.type === 'regional.country') { out.country = r.name; out.countryCode = r.isoCode || null; }
   }
+  const kraj = out.regions.find((n) => /kraj|praha|vysočina|region$/i.test(n) && !/^okres/i.test(n));
+  out.district = out.regions.find((n) => /^okres|district$/i.test(n)) || null;
+  out.region = kraj || out.regions[out.regions.length - 1] || null;
   return out;
 }
 

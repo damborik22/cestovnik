@@ -3,7 +3,7 @@ import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
-import { renderStats } from './stats.js';
+import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
 
 /* global L */
 
@@ -35,7 +35,7 @@ function fmtDate(iso) {
 }
 
 function regionLine(p) {
-  return [p.municipality !== p.name ? p.municipality : null, p.region,
+  return [p.municipality !== p.name ? p.municipality : null, czRegionLabel(p, getLang()) || p.region,
     p.countryCode && p.countryCode !== 'CZ' ? p.country : null].filter(Boolean).join(', ');
 }
 
@@ -314,6 +314,8 @@ async function newPlaceAt(lat, lon, extra = {}, staged = []) {
     Object.assign(draft, {
       municipality: geo.municipality || null,
       region: geo.region || null,
+      district: geo.district || null,
+      regions: geo.regions || [],
       country: geo.country || null,
       countryCode: geo.countryCode || null,
     });
@@ -560,7 +562,8 @@ async function backfillRegions() {
   if (backfilling) return;
   backfilling = true;
   try {
-    const todo = places.filter((p) => !p.region && !p.regionChecked).slice(0, 20);
+    const todo = places.filter((p) => (!p.region && !p.regionChecked)
+      || ((!p.countryCode || p.countryCode === 'CZ') && !czRegionOf(p) && !p.krajChecked)).slice(0, 20);
     let changed = 0;
     for (const p of todo) {
       const geo = await reverseGeocode(p.lat, p.lon);
@@ -568,10 +571,13 @@ async function backfillRegions() {
       await store.putPlace({
         ...p,
         municipality: p.municipality || geo.municipality || null,
-        region: geo.region || null,
+        region: geo.region || p.region || null,
+        district: geo.district || p.district || null,
+        regions: geo.regions || [],
         country: p.country || geo.country || null,
         countryCode: p.countryCode || geo.countryCode || null,
         regionChecked: true,
+        krajChecked: true,
       });
       changed++;
     }

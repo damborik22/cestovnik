@@ -6,7 +6,7 @@ import { initDiary, rerender, reload, checkPhotos, addFromIdea } from './diary.j
 import { initPoi, CATEGORIES, enabledCategories, setCategories } from './poi.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 
 const $ = (sel) => document.querySelector(sel);
 

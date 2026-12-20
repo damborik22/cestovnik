@@ -1,30 +1,72 @@
 // Travel statistics shown at the top of the "My places" list.
 import { t } from './i18n.js';
 
-// The 14 Czech regions, matched by a stem so "Jihomoravský kraj",
-// "Jihomoravský" or "South Moravian Region" style names all count.
-const CZ_REGIONS = [
+// The 14 Czech regions (kraje). Mapy.com may give either the kraj or the
+// okres (district), so both are recognised; districts map to their kraj.
+export const CZ_REGIONS = [
   { key: 'praha', cs: 'Praha', en: 'Prague', stems: ['praha', 'prague'] },
   { key: 'stc', cs: 'Středočeský', en: 'Central Bohemian', stems: ['středočes', 'central boh'] },
   { key: 'jhc', cs: 'Jihočeský', en: 'South Bohemian', stems: ['jihočes', 'south boh'] },
-  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeň', 'plzen', 'pilsen'] },
-  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovar', 'karlovy vary'] },
-  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky', 'ústí'] },
-  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['libereck', 'liberec'] },
-  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'hradec'] },
-  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubic'] },
+  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeňsk', 'plzen'] },
+  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovarsk'] },
+  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky'] },
+  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['libereck'] },
+  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'kralovehrad'] },
+  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubick'] },
   { key: 'vys', cs: 'Vysočina', en: 'Vysočina', stems: ['vysočin', 'vysocin'] },
   { key: 'jhm', cs: 'Jihomoravský', en: 'South Moravian', stems: ['jihomorav', 'south morav'] },
-  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouc'] },
-  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlín', 'zlin'] },
+  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouck'] },
+  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlínsk', 'zlinsk'] },
   { key: 'msk', cs: 'Moravskoslezský', en: 'Moravian-Silesian', stems: ['moravskoslez', 'moravian-sil', 'moravian sil'] },
 ];
 
+const DISTRICTS = {
+  praha: ['Praha', 'Hlavní město Praha'],
+  stc: ['Benešov', 'Beroun', 'Kladno', 'Kolín', 'Kutná Hora', 'Mělník', 'Mladá Boleslav', 'Nymburk',
+    'Praha-východ', 'Praha-západ', 'Příbram', 'Rakovník'],
+  jhc: ['České Budějovice', 'Český Krumlov', 'Jindřichův Hradec', 'Písek', 'Prachatice', 'Strakonice', 'Tábor'],
+  plk: ['Domažlice', 'Klatovy', 'Plzeň-město', 'Plzeň-jih', 'Plzeň-sever', 'Rokycany', 'Tachov'],
+  kvk: ['Cheb', 'Karlovy Vary', 'Sokolov'],
+  ulk: ['Děčín', 'Chomutov', 'Litoměřice', 'Louny', 'Most', 'Teplice', 'Ústí nad Labem'],
+  lbk: ['Česká Lípa', 'Jablonec nad Nisou', 'Liberec', 'Semily'],
+  hkk: ['Hradec Králové', 'Jičín', 'Náchod', 'Rychnov nad Kněžnou', 'Trutnov'],
+  pak: ['Chrudim', 'Pardubice', 'Svitavy', 'Ústí nad Orlicí'],
+  vys: ['Havlíčkův Brod', 'Jihlava', 'Pelhřimov', 'Třebíč', 'Žďár nad Sázavou'],
+  jhm: ['Blansko', 'Brno-město', 'Brno-venkov', 'Břeclav', 'Hodonín', 'Vyškov', 'Znojmo'],
+  olk: ['Jeseník', 'Olomouc', 'Prostějov', 'Přerov', 'Šumperk'],
+  zlk: ['Kroměříž', 'Uherské Hradiště', 'Vsetín', 'Zlín'],
+  msk: ['Bruntál', 'Frýdek-Místek', 'Karviná', 'Nový Jičín', 'Opava', 'Ostrava-město'],
+};
+const DISTRICT_TO_REGION = new Map();
+for (const [key, names] of Object.entries(DISTRICTS)) {
+  for (const n of names) DISTRICT_TO_REGION.set(n.toLowerCase(), key);
+}
+
+function regionFromName(name) {
+  const n = (name || '').trim().toLowerCase();
+  if (!n) return null;
+  const okres = /^okres\s+(.+)$/.exec(n) || /^(.+)\s+district$/.exec(n);
+  const key = DISTRICT_TO_REGION.get(okres ? okres[1] : n);
+  if (key) return CZ_REGIONS.find((r) => r.key === key);
+  if (okres) return null;
+  return CZ_REGIONS.find((reg) => reg.stems.some((st) => n.includes(st))) || null;
+}
+
 export function czRegionOf(place) {
   if (place.countryCode && place.countryCode !== 'CZ') return null;
-  const r = (place.region || '').toLowerCase();
+  for (const name of [place.region, place.district, ...(place.regions || [])]) {
+    const r = regionFromName(name);
+    if (r) return r;
+  }
+  return null;
+}
+
+// "Jihomoravský kraj" / "Praha", for display
+export function czRegionLabel(place, lang) {
+  const r = czRegionOf(place);
   if (!r) return null;
-  return CZ_REGIONS.find((reg) => reg.stems.some((s) => r.includes(s))) || null;
+  if (r.key === 'praha' || r.key === 'vys') return lang === 'cs' ? r.cs : r.en;
+  return lang === 'cs' ? `${r.cs} kraj` : `${r.en} Region`;
 }
 
 export function computeStats(places, summary) {
