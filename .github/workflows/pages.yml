@@ -92,7 +92,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site
-          rsync -a --exclude '.git' --exclude '.github' --exclude 'offline-map' --exclude 'bin' --exclude '_site' ./ _site/
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'offline-map' --exclude 'bin' --exclude '_site' --exclude 'ios' --exclude 'scripts' --exclude 'node_modules' --exclude 'www' --exclude 'package.json' --exclude 'package-lock.json' --exclude 'capacitor.config.json' ./ _site/
           mkdir -p _site/offline
           cp offline-map/* _site/offline/
           du -sh _site

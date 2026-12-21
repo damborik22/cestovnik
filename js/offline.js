@@ -2,6 +2,7 @@
 // published next to the app in 8 MB pieces (offline/cz-000 ...). It is
 // downloaded into its own IndexedDB database, separate from the diary, as
 // ArrayBuffers (iOS Safari can lose Blobs kept in IndexedDB).
+import { siteUrl } from './native.js';
 
 /* global pmtiles, protomapsL */
 
@@ -76,7 +77,7 @@ export function offlineReady() {
 // What the site offers right now (null when offline or not published yet).
 export async function remoteMeta() {
   try {
-    const res = await fetch('offline/map.json', { cache: 'no-cache' });
+    const res = await fetch(siteUrl('offline/map.json'), { cache: 'no-cache' });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -115,7 +116,7 @@ export async function download(onProgress) {
       if (dl.cancel) return 'paused';
       if (have.has(i)) continue; // resume where it stopped
       const url = meta.file.replace('{n}', String(i).padStart(3, '0'));
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await fetch(siteUrl(url), { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.arrayBuffer();
       const expected = Math.min(meta.chunkSize, meta.size - i * meta.chunkSize);

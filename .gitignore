@@ -2,3 +2,5 @@ offline/
 offline-map/
 bin/
 _site/
+node_modules/
+www/

@@ -624,3 +624,16 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
 .filter-row:not(.on) .f-label { color: var(--muted); }
 #list-filter-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 #list-filter-note.hidden { display: none; }
+
+.debug-log {
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: rgba(0, 0, 0, 0.05);
+  padding: 8px;
+  border-radius: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}

@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 import { settings } from './settings.js';
 import { getLang } from './i18n.js';
 import { offlineReady, offlineLayer } from './offline.js';
+import { plugin } from './native.js';
 
 /* global L */
 
@@ -126,6 +127,44 @@ function onPositionError(err, banner) {
   followOnNextFix = false;
 }
 
+// iOS app: the native Geolocation plugin asks once, as the app, instead of
+// the web view asking a second time for "localhost".
+async function watchNative(geo, banner) {
+  try {
+    let perm = await geo.checkPermissions();
+    if (perm.location === 'prompt' || perm.location === 'prompt-with-rationale') {
+      perm = await geo.requestPermissions({ permissions: ['location'] });
+    }
+    if (perm.location === 'denied') {
+      watchId = null;
+      followOnNextFix = false;
+      banner(t('loc_denied_app'), 6000);
+      return;
+    }
+    watchId = await geo.watchPosition(
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+      (pos, err) => {
+        if (err || !pos) {
+          // after an error the plugin drops the watch: forget it, so the
+          // next tap on the button starts a fresh one
+          console.warn('location', err?.message || err);
+          const id = watchId;
+          watchId = null;
+          if (typeof id === 'string' && id !== 'starting') geo.clearWatch({ id }).catch(() => {});
+          if (followOnNextFix) { banner(t('loc_failed'), 6000); followOnNextFix = false; }
+          return;
+        }
+        onPosition(pos, banner);
+      },
+    );
+  } catch (e) {
+    console.warn('location', e);
+    watchId = null;
+    followOnNextFix = false;
+    banner(t('loc_failed'), 6000);
+  }
+}
+
 export function locate(banner) {
   followOnNextFix = true;
   if (posMarker) {
@@ -134,8 +173,13 @@ export function locate(banner) {
     followOnNextFix = false;
     return;
   }
-  if (!('geolocation' in navigator)) { banner(t('loc_failed'), 4000); return; }
+  const geo = plugin('Geolocation');
+  if (!geo && !('geolocation' in navigator)) { banner(t('loc_failed'), 4000); return; }
   banner(t('locating'));
+  if (geo) {
+    if (watchId === null) { watchId = 'starting'; watchNative(geo, banner); }
+    return;
+  }
   if (watchId === null) {
     watchId = navigator.geolocation.watchPosition(
       (p) => onPosition(p, banner),

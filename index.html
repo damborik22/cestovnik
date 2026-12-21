@@ -152,6 +152,17 @@
         <small id="check-result" class="pre"></small>
       </div>
 
+      <div class="field">
+        <span data-i18n="diagnostics">Diagnostika</span>
+        <small data-i18n="diagnostics_info">Záznam chyb pro opravy. Zůstává jen v telefonu.</small>
+        <div class="row-actions">
+          <button id="btn-debug-log" class="btn-secondary" data-i18n="debug_show">Zobrazit záznam</button>
+          <button id="btn-debug-copy" class="btn-secondary" data-i18n="debug_copy">Kopírovat</button>
+          <button id="btn-debug-clear" class="btn-secondary" data-i18n="debug_clear">Smazat</button>
+        </div>
+        <pre id="debug-log" class="debug-log hidden"></pre>
+      </div>
+
       <button id="btn-save-settings" class="btn-primary" data-i18n="save">Uložit</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
       <p class="version">Cestovník <span id="app-version"></span></p>
