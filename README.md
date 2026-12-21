@@ -24,6 +24,22 @@ cached between deploys. Settings › Offline map downloads it to the phone; the
 app switches to it automatically without signal. Repository setting needed
 once: **Settings › Pages › Source: GitHub Actions**.
 
+## iOS app
+
+The same code also ships as an iOS app built with [Capacitor](https://capacitorjs.com)
+(project in `ios/`, config in `capacitor.config.json`). No Mac is needed:
+`.github/workflows/ios.yml` builds it on a GitHub-hosted Mac.
+
+- Every push or pull request that touches the app builds it for the iOS
+  Simulator, launches it, and saves a screenshot as a workflow artifact.
+- A tag `ios-vX.Y.Z` (or *Run workflow › Upload to TestFlight*) builds a signed
+  release and uploads it to TestFlight. The secrets it needs are listed at the
+  top of the workflow.
+
+Locally (Node 24+): `npm ci`, then `npm run sync` copies the web files into
+`www/` and the Xcode project. Code that differs between the web app and the
+iOS app lives in `js/native.js`.
+
 ## Develop
 
 No build step. Serve the folder and open it:
@@ -51,6 +67,9 @@ the new version.
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
 | `js/offline.js` | Offline map download (IndexedDB) and PMTiles layer |
+| `js/native.js` | What differs in the iOS app (site URLs, native plugins) |
+| `js/debuglog.js` | Error log shown in Settings › Diagnostics |
+| `ios/`, `capacitor.config.json` | iOS app (Capacitor) |
 | `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
 | `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |
 

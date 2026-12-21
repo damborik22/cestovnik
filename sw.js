@@ -3,7 +3,7 @@
  * and new modules are never mixed), cached copy when offline.
  * Map tiles are NOT cached: Mapy.com terms (4.6.2) forbid storing tiles.
  */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const SHELL_CACHE = `shell-${VERSION}`;
 
 const SHELL = [
@@ -24,6 +24,8 @@ const SHELL = [
   'js/categories.js',
   'js/bulk.js',
   'js/offline.js',
+  'js/native.js',
+  'js/debuglog.js',
   'vendor/leaflet.js',
   'vendor/leaflet.css',
   'vendor/pmtiles.js',

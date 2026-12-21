@@ -1,4 +1,6 @@
 // Cestovník entry point: wires up the map, buttons, sheets and the service worker.
+import { debugLog, clearDebugLog } from './debuglog.js'; // first, so it sees every error
+import { isNative } from './native.js';
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
@@ -7,7 +9,7 @@ import { initBulk } from './bulk.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.8.0';
+export const APP_VERSION = '0.9.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -16,7 +18,7 @@ const standalone = window.matchMedia('(display-mode: standalone)').matches || na
 // In the home-screen app iOS reports a viewport that is short by the status
 // bar height, leaving a black strip at the bottom. The screen height is right.
 function fitScreen() {
-  if (!standalone) return;
+  if (!standalone || isNative) return; // the iOS app gets the right height
   const h = window.matchMedia('(orientation: portrait)').matches
     ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
   document.documentElement.style.setProperty('--app-h', `${h}px`);
@@ -87,8 +89,12 @@ async function renderStorageInfo() {
   const el = $('#storage-info');
   const lines = [];
   try {
-    const persisted = await navigator.storage?.persisted?.();
-    lines.push(persisted ? t('storage_persistent') : t('storage_best_effort'));
+    if (isNative) {
+      lines.push(t('storage_app'));
+    } else {
+      const persisted = await navigator.storage?.persisted?.();
+      lines.push(persisted ? t('storage_persistent') : t('storage_best_effort'));
+    }
     const est = await navigator.storage?.estimate?.();
     if (est) lines.push(t('storage_used', formatBytes(est.usage), formatBytes(est.quota)));
   } catch { /* not supported */ }
@@ -297,6 +303,7 @@ function openSettings() {
   $('#input-key').value = settings.mapyKey;
   renderLangSeg();
   renderStorageInfo();
+  $('#debug-log').classList.add('hidden');
   openSheet('#sheet-settings');
 }
 
@@ -311,6 +318,24 @@ $('#btn-save-settings').addEventListener('click', () => {
   if (changed) applyTiles();
   closeSheets();
   banner(t('saved'), 1500);
+});
+
+$('#btn-debug-log').addEventListener('click', () => {
+  const el = $('#debug-log');
+  el.textContent = debugLog() || '—';
+  el.classList.toggle('hidden');
+});
+$('#btn-debug-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(debugLog());
+    banner(t('copied'), 1500);
+  } catch (e) {
+    console.warn('copy failed', e);
+  }
+});
+$('#btn-debug-clear').addEventListener('click', () => {
+  clearDebugLog();
+  $('#debug-log').textContent = '—';
 });
 
 /* ---------------- start ---------------- */
@@ -329,19 +354,20 @@ backupOverdue().then((due) => { if (due && settings.mapyKey) banner(t('backup_re
 
 if (!settings.mapyKey) {
   banner(t('no_key'), 6000);
-} else if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) {
+} else if (!standalone && !isNative && /iPhone|iPad/.test(navigator.userAgent)) {
   banner(t('install_hint'), 6000);
 }
 
 // Ask the browser to keep our data (places, photos) even when space is low.
 // Safari grants this to home-screen apps.
 navigator.storage?.persist?.().then((ok) => {
-  if (!ok && standalone && !localStorage.getItem('warnedPersist')) {
+  if (!ok && standalone && !isNative && !localStorage.getItem('warnedPersist')) {
     localStorage.setItem('warnedPersist', '1');
     banner(t('not_persistent'), 8000);
   }
 }).catch(() => {});
 
-if ('serviceWorker' in navigator) {
+// The iOS app has its files built in and needs no service worker.
+if (!isNative && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e));
 }
