@@ -9,12 +9,15 @@ let entries = [];
 try { entries = JSON.parse(localStorage.getItem(KEY)) || []; } catch { entries = []; }
 
 let saveTimer = null;
+function flush() {
+  try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch { /* storage full: keep in memory */ }
+}
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch { /* storage full: keep in memory */ }
-  }, 500);
+  saveTimer = setTimeout(flush, 500);
 }
+window.addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
 function text(v) {
   if (v instanceof Error) return `${v.name}: ${v.message}${v.stack ? `\n${v.stack}` : ''}`;
@@ -22,11 +25,22 @@ function text(v) {
   try { return JSON.stringify(v); } catch { return String(v); }
 }
 
+// Never keep the Mapy.com key, even if a URL with it ends up in a message.
+function redact(msg) {
+  let out = msg.replace(/apikey=[^&\s"']+/gi, 'apikey=***');
+  try {
+    const key = JSON.parse(localStorage.getItem('settings') || '{}').mapyKey;
+    if (key && key.length > 8) out = out.split(key).join('***');
+  } catch { /* no settings yet */ }
+  return out;
+}
+
 function add(level, args) {
-  const msg = args.map(text).join(' ').slice(0, 2000);
+  const msg = redact(args.map(text).join(' ')).slice(0, 2000);
   entries.push(`${new Date().toISOString()} ${level} ${msg}`);
   if (entries.length > MAX) entries = entries.slice(-MAX);
-  save();
+  // errors are written at once: the one just before a crash matters most
+  if (level === 'ERROR' || level === 'REJECT') { clearTimeout(saveTimer); saveTimer = null; flush(); } else save();
 }
 
 for (const level of ['error', 'warn']) {

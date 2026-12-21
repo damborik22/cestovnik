@@ -3,12 +3,7 @@
   "appName": "Cestovník",
   "webDir": "www",
   "ios": {
-    "scheme": "Cestovnik",
-    "contentInset": "never",
-    "limitsNavigationsToAppBoundDomains": false
-  },
-  "server": {
-    "iosScheme": "capacitor",
-    "hostname": "localhost"
+    "scheme": "App",
+    "contentInset": "never"
   }
 }

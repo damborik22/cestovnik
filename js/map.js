@@ -145,7 +145,12 @@ async function watchNative(geo, banner) {
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
       (pos, err) => {
         if (err || !pos) {
-          console.warn('location', err);
+          // after an error the plugin drops the watch: forget it, so the
+          // next tap on the button starts a fresh one
+          console.warn('location', err?.message || err);
+          const id = watchId;
+          watchId = null;
+          if (typeof id === 'string' && id !== 'starting') geo.clearWatch({ id }).catch(() => {});
           if (followOnNextFix) { banner(t('loc_failed'), 6000); followOnNextFix = false; }
           return;
         }
