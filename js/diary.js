@@ -208,13 +208,25 @@ let draftCats = [];        // category ids, main one first
 let draftUrls = [];
 let saving = false;
 
+// The cover: the starred photo, or the earliest one until a star is given.
+function coverId() {
+  const kept = draftPhotos.filter((ph) => !ph.removed);
+  if (kept.some((ph) => ph.id === draft.coverPhotoId)) return draft.coverPhotoId;
+  return [...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'))[0]?.id || null;
+}
+
 function renderDraftPhotos() {
   draftUrls.forEach((u) => URL.revokeObjectURL(u));
   draftUrls = [];
   const grid = $('#edit-photos');
+  const cover = coverId();
+  const several = draftPhotos.filter((ph) => !ph.removed).length > 1;
+  $('#edit-cover-hint').classList.toggle('hidden', !several);
   grid.innerHTML = draftPhotos.map((ph, i) => ph.removed ? '' : `
     <div class="ph"><img src="${tracked(draftUrls, ph.thumb)}" alt="">
       ${ph.isNew && ph.meta && ph.meta.lat == null ? `<span class="no-gps" title="${t('no_gps_badge')}">⚠︎ GPS</span>` : ''}
+      ${several ? `<button type="button" class="ph-star${ph.id === cover ? ' on' : ''}" data-i="${i}"
+        aria-label="${t('cover_photo')}" aria-pressed="${ph.id === cover}">${ph.id === cover ? '★' : '☆'}</button>` : ''}
       <button class="ph-del" data-i="${i}" aria-label="${t('remove')}">✕</button></div>`).join('');
   // warn when newly added photos carry no position
   const fresh = draftPhotos.filter((ph) => ph.isNew && !ph.removed && ph.meta);
@@ -225,6 +237,10 @@ function renderDraftPhotos() {
     warn.textContent = (missing === fresh.length ? t('gps_none', missing) : t('gps_some', missing, fresh.length))
       + ' ' + t('gps_tip');
   }
+  grid.querySelectorAll('.ph-star').forEach((b) => b.addEventListener('click', () => {
+    draft.coverPhotoId = draftPhotos[Number(b.dataset.i)].id;
+    renderDraftPhotos();
+  }));
   grid.querySelectorAll('.ph-del').forEach((b) => b.addEventListener('click', () => {
     draftPhotos[Number(b.dataset.i)].removed = true;
     renderDraftPhotos();
@@ -304,10 +320,6 @@ async function saveDraft() {
   $('#btn-edit-save').disabled = true;
   try {
     const status = $('#seg-status button.active')?.dataset.status || 'visited';
-    const kept = draftPhotos.filter((ph) => !ph.removed);
-    const coverOk = kept.some((ph) => ph.id === draft.coverPhotoId);
-    const cover = coverOk ? draft.coverPhotoId
-      : ([...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'))[0]?.id || null);
     const saved = await store.savePlace({
       ...draft,
       name: $('#edit-name').value.trim(),
@@ -315,7 +327,7 @@ async function saveDraft() {
       notes: $('#edit-notes').value.trim(),
       status,
       categories: [...draftCats],
-      coverPhotoId: cover,
+      coverPhotoId: coverId(),
     });
     // from here on a retried save updates this place instead of creating another
     draft = saved;
