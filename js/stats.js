@@ -1,4 +1,5 @@
 // Travel statistics shown at the top of the "My places" list.
+import { visitsOf, yearsOf } from './visits.js';
 import { t } from './i18n.js';
 import { CATEGORIES } from './categories.js';
 
@@ -89,10 +90,9 @@ export function computeStats(places, summary) {
     const reg = czRegionOf(p);
     if (reg) regions.add(reg.key);
     if (p.country) countries.set(p.countryCode || p.country, p.country);
-    const y = (p.date || '').slice(0, 4);
-    if (y) years.set(y, (years.get(y) || 0) + 1);
+    yearsOf(p).filter((y) => y !== 'none').forEach((y) => years.set(y, (years.get(y) || 0) + 1));
   }
-  const dates = visited.map((p) => p.date).filter(Boolean).sort();
+  const dates = visited.flatMap((p) => visitsOf(p).map((v) => v.date)).filter(Boolean).sort();
   return {
     visited: visited.length,
     wish: places.length - visited.length,

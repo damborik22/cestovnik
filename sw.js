@@ -23,6 +23,8 @@ const SHELL = [
   'js/zip.js',
   'js/backup.js',
   'js/stats.js',
+  'js/trips.js',
+  'js/visits.js',
   'js/categories.js',
   'js/bulk.js',
   'js/offline.js',
