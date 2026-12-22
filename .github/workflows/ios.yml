@@ -19,7 +19,7 @@ name: iOS app
 #   ASC_KEY_P8             contents of the AuthKey_XXXX.p8 file
 # - The API key needs the Admin role (Apple's cloud signing creates the
 #   distribution certificate), and the app record for
-#   io.github.damborik22.cestovnik must exist in App Store Connect.
+#   com.cestovnik.app must exist in App Store Connect.
 
 on:
   push:
@@ -88,7 +88,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl location "$udid" set 50.0875,14.4213
           xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$udid" io.github.damborik22.cestovnik
+          xcrun simctl launch "$udid" com.cestovnik.app
           sleep 20
           mkdir -p shots
           xcrun simctl io "$udid" screenshot shots/launch.png \
