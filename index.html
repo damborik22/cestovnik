@@ -262,6 +262,11 @@
         </div>
         <small id="bulk-size"></small>
       </div>
+      <label class="field">
+        <span data-i18n="bulk_trip">Spojit do výletu (nepovinné)</span>
+        <input id="bulk-trip" type="text" list="bulk-trips" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
+        <datalist id="bulk-trips"></datalist>
+      </label>
       <div class="bulk-tools">
         <button id="btn-bulk-all" type="button" class="btn-mini" data-i18n="bulk_all">Vybrat vše</button>
         <button id="btn-bulk-none" type="button" class="btn-mini" data-i18n="bulk_none">Zrušit výběr</button>

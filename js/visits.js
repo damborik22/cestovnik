@@ -7,7 +7,7 @@
 import { uuid } from './store.js';
 
 const FIRST = 'v1';
-export const NEAR_DAYS = 30; // photos further apart than this are from another visit
+export const GAP_DAYS = 1; // days in a row are one visit, a longer break means another
 
 // Records can come from a backup file, so nothing about their shape is trusted.
 const text = (v) => (typeof v === 'string' ? v : '');

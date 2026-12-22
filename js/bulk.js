@@ -6,6 +6,8 @@ import * as store from './store.js';
 import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
 import { reverseGeocode } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
+import { allTrips, matchTrip } from './trips.js';
+import { newVisit, visitFields } from './visits.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
@@ -145,6 +147,7 @@ export async function startBulk(files) {
   picked = files;
   groups = [];
   $('#bulk-list').innerHTML = '';
+  $('#bulk-trip').value = '';
   $('#bulk-summary').textContent = t('bulk_reading', 0, files.length);
   $('#bulk-progress').classList.add('hidden');
   $('#btn-bulk-import').disabled = true;
@@ -162,6 +165,7 @@ export async function startBulk(files) {
   groups = groupPhotos(withPos).map((g) => ({ ...g, on: true, name: '', cat: null }));
   // already on the map (e.g. imported before): leave unticked
   const existing = await store.allPlaces();
+  $('#bulk-trips').replaceChildren(...allTrips(existing).map((x) => new Option('', x.name)));
   for (const g of groups) {
     g.dupe = existing.some((p) => p.status === 'visited' && p.date === g.day && metres(p, g) < DUPLICATE_M);
     if (g.dupe) g.on = false;
@@ -195,6 +199,7 @@ async function runImport() {
     bar.querySelector('span').textContent = t('bulk_progress', created, todo.length);
   };
   try {
+    const trip = matchTrip(await store.allPlaces(), $('#bulk-trip').value) || null;
     for (const g of todo) {
       if (cancelled) break;
       if (!g.geo) g.geo = await reverseGeocode(g.lat, g.lon);
@@ -202,11 +207,14 @@ async function runImport() {
       if (!g.nameEdited && !g.name && geo.name) g.name = geo.name;
       const chosen = pick(g.photos, n);
       // a retry after a failure continues the same place instead of creating another
+      if (g.place && g.place.visits[0].trip !== trip) {
+        g.place = await store.savePlace({ ...g.place, visits: [{ ...g.place.visits[0], trip }] });
+      }
       const saved = g.place || await store.savePlace({
         lat: Math.round(g.lat * 1e6) / 1e6,
         lon: Math.round(g.lon * 1e6) / 1e6,
         status: 'visited',
-        date: g.day,
+        ...visitFields([{ ...newVisit(g.day), trip }]),
         name: (g.name || '').trim() || geo.municipality || fmtDay(g.day),
         notes: '',
         categories: g.cat ? [g.cat] : [],

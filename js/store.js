@@ -519,6 +519,18 @@ export async function setThumb(id, thumb) {
   });
 }
 
+// Ties a photo to a visit of its place (see visits.js).
+export function setPhotoVisit(id, visitId) {
+  return withDb(async (db) => {
+    const tx = db.transaction('photos', 'readwrite');
+    const s = tx.objectStore('photos');
+    const r = s.get(id);
+    r.onsuccess = () => { if (r.result) s.put({ ...r.result, visitId, updatedAt: now() }); };
+    await done(tx);
+    changed();
+  });
+}
+
 // Latest change time and first creation time, without loading any binary data.
 export function changeTimes() {
   return withDb(async (db) => {
