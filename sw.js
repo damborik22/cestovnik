@@ -25,6 +25,7 @@ const SHELL = [
   'js/stats.js',
   'js/trips.js',
   'js/visits.js',
+  'js/merge.js',
   'js/categories.js',
   'js/bulk.js',
   'js/offline.js',

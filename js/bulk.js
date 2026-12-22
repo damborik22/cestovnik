@@ -5,7 +5,7 @@
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
-import { reverseGeocode } from './geo.js';
+import { reverseGeocode, metres } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
 import { allTrips, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, newVisit, visitFields, visitOfPhoto } from './visits.js';
@@ -26,15 +26,6 @@ let seq = 0;
 let thumbUrls = [];
 let picked = [];     // everything chosen for this import
 const failed = new Set(); // of those, not saved because of an error
-
-export function metres(a, b) {
-  const R = 6371000;
-  const toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLon = toRad(b.lon - a.lon);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 function fmtDay(day) {
   if (!day) return t('bulk_no_date');

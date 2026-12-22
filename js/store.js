@@ -366,6 +366,54 @@ export function deletePlace(id) {
   });
 }
 
+// Saves `place` with the photos of the place `goneId` added, and deletes that
+// place; all in one step, so no photo can be lost on the way.
+// visitOf: photo id -> visit id; photos not in it are sorted by date.
+export function joinPlaces(place, goneId, visitOf) {
+  return withDb(async (db) => {
+    const t = now();
+    const tx = db.transaction(['places', 'photos'], 'readwrite');
+    const places = tx.objectStore('places');
+    const photos = tx.objectStore('photos');
+    places.put({ ...place, updatedAt: t });
+    const old = places.get(goneId);
+    old.onsuccess = () => { if (old.result) places.put({ ...old.result, deletedAt: t, updatedAt: t, mergedInto: place.id }); };
+    for (const id of [place.id, goneId]) {
+      const r = photos.index('placeId').getAll(id);
+      r.onsuccess = () => r.result.filter(live).forEach((p) => {
+        photos.put({ ...p, placeId: place.id, visitId: visitOf.get(p.id) || null, updatedAt: t });
+      });
+    }
+    await done(tx);
+    changed();
+  });
+}
+
+// After a restore: photos added on another phone to a place that was merged
+// here (or the other way round) follow it to the place it became part of.
+export function followMerged() {
+  return withDb(async (db) => {
+    const tx = db.transaction(['places', 'photos'], 'readwrite');
+    const list = tx.objectStore('places').getAll();
+    list.onsuccess = () => {
+      const byId = new Map(list.result.map((p) => [p.id, p]));
+      const photos = tx.objectStore('photos');
+      for (const from of list.result.filter((p) => p.deletedAt && p.mergedInto)) {
+        const seen = new Set();
+        let to = from;
+        while (to?.deletedAt && to.mergedInto && !seen.has(to.id)) { seen.add(to.id); to = byId.get(to.mergedInto); }
+        if (!live(to)) continue;
+        const r = photos.index('placeId').getAll(from.id);
+        r.onsuccess = () => r.result.filter(live).forEach((p) => {
+          photos.put({ ...p, placeId: to.id, visitId: null, updatedAt: now() });
+        });
+      }
+    };
+    await done(tx);
+    changed();
+  });
+}
+
 /* ---------------- photos ---------------- */
 
 const byTaken = (a, b) => (a.takenAt || a.createdAt || '').localeCompare(b.takenAt || b.createdAt || '');

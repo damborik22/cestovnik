@@ -58,6 +58,10 @@ const STRINGS = {
     visit_confirm_remove: 'Odebrat tuto návštěvu? Její fotky se přesunou k nejbližší jiné návštěvě.',
     visits_added: 'Podle data fotek přibyly další návštěvy: {0}',
     bulk_trip: 'Spojit do výletu (nepovinné)',
+    merge_btn: 'Sloučit s jiným místem…', merge_title: 'Sloučit s jiným místem',
+    merge_info: 'Vyber místo, které se přidá k „{0}“. Název a poloha „{0}“ zůstanou.',
+    merge_confirm: 'Přidat „{0}“ k „{1}“? Fotky, návštěvy a poznámky se spojí do jednoho místa a „{0}“ z mapy zmizí. Nejde to vrátit.',
+    merge_done: 'Místa jsou sloučená.',
     coordinates: 'Souřadnice',
     year_filter: 'Rok', year_all: 'Všechny roky', year_none: 'Bez data',
     trips: 'Výlety', trip: 'Výlet', trip_none: 'Žádný', trip_new_option: '+ Nový výlet…', trip_new_btn: '+ Nový výlet',
@@ -168,6 +172,10 @@ const STRINGS = {
     visit_confirm_remove: 'Remove this visit? Its photos move to the closest other visit.',
     visits_added: 'More visits added from the photo dates: {0}',
     bulk_trip: 'Put into a trip (optional)',
+    merge_btn: 'Merge with another place…', merge_title: 'Merge with another place',
+    merge_info: 'Pick the place to add to “{0}”. The name and position of “{0}” stay.',
+    merge_confirm: 'Add “{0}” to “{1}”? Photos, visits and notes are joined into one place and “{0}” disappears from the map. This cannot be undone.',
+    merge_done: 'The places are merged.',
     coordinates: 'Coordinates',
     year_filter: 'Year', year_all: 'All years', year_none: 'No date',
     trips: 'Trips', trip: 'Trip', trip_none: 'None', trip_new_option: '+ New trip…', trip_new_btn: '+ New trip',
@@ -236,7 +244,7 @@ export function setLang(l) {
 
 export function t(key, ...args) {
   let s = STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
-  args.forEach((a, i) => { s = s.replace(`{${i}}`, a); });
+  args.forEach((a, i) => { s = s.split(`{${i}}`).join(a); });
   return s;
 }
 

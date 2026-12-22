@@ -197,7 +197,19 @@
         <a id="btn-detail-nav" class="btn-secondary" target="_blank" rel="noopener" data-i18n="navigate">Navigovat</a>
         <button id="btn-detail-edit" class="btn-primary" data-i18n="edit">Upravit</button>
       </div>
+      <button id="btn-detail-merge" class="btn-close" data-i18n="merge_btn">Sloučit s jiným místem…</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
+  <!-- Merge: which place to join into the open one -->
+  <div id="sheet-merge" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="merge_title">Sloučit s jiným místem</h2>
+      <p id="merge-info" class="muted"></p>
+      <label class="field"><input id="merge-find" type="search" autocomplete="off" autocorrect="off" data-i18n-ph="trip_find_ph" data-i18n-title="trip_find_ph" aria-label="Najít místo"></label>
+      <ul id="merge-list" class="place-list"></ul>
+      <button id="btn-merge-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
     </div>
   </div>
 

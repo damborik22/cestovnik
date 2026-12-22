@@ -2,10 +2,11 @@
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
-import { reverseGeocode, searchPlaces, parseCoords } from './geo.js';
+import { reverseGeocode, searchPlaces, parseCoords, metres } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
+import { mergePlaces } from './merge.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
@@ -182,9 +183,63 @@ async function showPlace(id) {
   el.querySelectorAll('.trip-link').forEach((b) => b.addEventListener('click', () => showTrip(b.dataset.trip)));
   el.querySelectorAll('.ph').forEach((b) => b.addEventListener('click', () => openViewer(Number(b.dataset.i))));
   $('#btn-detail-edit').onclick = () => openEditor(p, photos);
+  $('#btn-detail-merge').classList.toggle('hidden', places.length < 2);
+  $('#btn-detail-merge').onclick = () => openMerge(p);
   $('#btn-detail-nav').href = `https://mapy.com/fnc/v1/route?end=${p.lon},${p.lat}&routeType=car_fast&navigate=true`;
   openSheet('#sheet-detail');
   map.panTo([p.lat, p.lon]);
+}
+
+/* ---------------- merging two places ---------------- */
+
+let mergeInto = null; // the place that stays
+let mergeUrls = [];
+let merging = false;
+
+const fmtDistance = (m) => {
+  const n = m < 995 ? Math.round(m / 10) * 10 : m / 1000;
+  return m < 995 ? `${n} m` : `${n.toLocaleString(getLang() === 'cs' ? 'cs-CZ' : 'en-GB', { maximumFractionDigits: m < 9950 ? 1 : 0 })} km`;
+};
+
+function openMerge(p) {
+  mergeInto = p;
+  $('#merge-info').textContent = t('merge_info', p.name || t('unnamed'));
+  $('#merge-find').value = '';
+  renderMerge();
+  openSheet('#sheet-merge');
+}
+
+// The other places, the closest first.
+function renderMerge() {
+  mergeUrls.forEach((u) => URL.revokeObjectURL(u));
+  mergeUrls = [];
+  const q = $('#merge-find').value.trim().toLowerCase();
+  const list = places.filter((p) => p.id !== mergeInto.id && `${p.name} ${regionLine(p)}`.toLowerCase().includes(q))
+    .map((p) => ({ p, d: metres(mergeInto, p) })).sort((a, b) => a.d - b.d);
+  const ul = $('#merge-list');
+  ul.innerHTML = list.map(({ p, d }) => placeRow(p, mergeUrls, `<span class="li-count">${fmtDistance(d)}</span>`)).join('')
+    || `<li class="empty">${t('list_no_match')}</li>`;
+  ul.querySelectorAll('li[data-id]').forEach((li) => li.addEventListener('click', () => mergeWith(li.dataset.id)));
+}
+
+async function mergeWith(id) {
+  if (merging) return;
+  merging = true;
+  try {
+    const [a, b] = [await store.getPlace(mergeInto.id), await store.getPlace(id)];
+    if (!a || !b) return;
+    if (!window.confirm(t('merge_confirm', b.name || t('unnamed'), a.name || t('unnamed')))) return;
+    const { place, visitOf } = mergePlaces(a, await store.photosFor(a.id), b, await store.photosFor(b.id));
+    await store.joinPlaces(place, b.id, visitOf);
+    await refresh();
+    await showPlace(a.id);
+    banner(t('merge_done'), 4000);
+  } catch (e) {
+    console.error(e);
+    banner(t('save_failed', e.message || e), 6000);
+  } finally {
+    merging = false;
+  }
 }
 
 /* ---------------- photo viewer (full-size originals) ---------------- */
@@ -1138,6 +1193,8 @@ export async function initDiary(theMap, theBanner) {
   initLongPress();
   initSearch();
   initTrips();
+  $('#merge-find').addEventListener('input', renderMerge);
+  $('#btn-merge-cancel').addEventListener('click', () => { closeSheet('#sheet-merge'); showPlace(mergeInto.id); });
 
   $('#btn-add').addEventListener('click', startPickMode);
   $('#btn-filter').addEventListener('click', openFilter);
@@ -1161,7 +1218,7 @@ export async function initDiary(theMap, theBanner) {
   initPhotoInput($('#pick-photo-input'), { ...picking, onPicked: addFromPhotos });
 
   $('#btn-list').addEventListener('click', () => toggleList($('#list-panel').classList.contains('hidden')));
-  $('#list-year').addEventListener('change', (e) => { year = e.target.value; refresh(); });
+  $('#list-year').addEventListener('change', (e) => { year = e.target.value; renderList(); refresh(); });
   $('#list-region').addEventListener('change', (e) => { region = e.target.value; renderList(); });
   document.querySelectorAll('#seg-filter button').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.filter;
