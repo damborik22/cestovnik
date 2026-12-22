@@ -1,0 +1,78 @@
+name: Wait for a Mac
+
+# GitHub gives up on a job when no Mac is free within 15 minutes. This
+# restarts a TestFlight release whose jobs were dropped for that reason, and
+# only for that reason, until a Mac turns up. A failed build or test, or a
+# release cancelled by hand, is left alone. The upload still waits for the
+# approval of the testflight environment, after every restart as well.
+#
+# To stop it: cancel this run, then the release.
+
+on:
+  workflow_run:
+    workflows: ['iOS app']
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: wait-for-mac-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  restart:
+    name: Restart the release until it gets a Mac
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'workflow_dispatch' ||
+        (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'ios-v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: write # restart the run
+      checks: read # why a job was dropped
+    steps:
+      - name: Watch and restart
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          MAX_ATTEMPTS: 40 # GitHub allows 50 per run
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          problems=0
+          # GitHub's API fails now and then: try again before giving up
+          trouble() {
+            problems=$((problems + 1))
+            echo "GitHub did not answer ($1), problem $problems"
+            if [ "$problems" -ge 10 ]; then exit 1; fi
+            sleep 60
+          }
+          while true; do
+            state=$(gh api "$api/actions/runs/$RUN" --jq '[.status, .conclusion // "none", .run_attempt] | join(" ")') || { trouble run; continue; }
+            read -r status conclusion attempt <<< "$state"
+            if [ "$status" != completed ]; then problems=0; sleep 60; continue; fi
+            echo "$(date -u +%H:%M) attempt $attempt: $conclusion"
+            if [ "$conclusion" = success ]; then exit 0; fi
+
+            jobs=$(gh api "$api/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id') || { trouble jobs; continue; }
+            if [ -z "$jobs" ]; then echo "No dropped job, nothing to restart"; exit 0; fi
+            for job in $jobs; do
+              why=$(gh api "$api/check-runs/$job/annotations" --jq '.[].message') || { trouble reason; continue 2; }
+              if [[ "$why" != *"job was not acquired by Runner"* ]]; then
+                echo "Job $job did not stop for want of a Mac, leaving it alone"
+                exit 0
+              fi
+            done
+
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then echo "Gave up after $attempt attempts"; exit 1; fi
+            newest=$(gh api "$api/actions/workflows/$WORKFLOW/runs?event=$EVENT&per_page=1" --jq '.workflow_runs[0].id') || { trouble newest; continue; }
+            if [ "$EVENT" = workflow_dispatch ] && [ "$newest" != "$RUN" ]; then echo "A newer release was started"; exit 0; fi
+
+            gh api -X POST "$api/actions/runs/$RUN/rerun-failed-jobs" > /dev/null || { trouble restart; continue; }
+            echo "No Mac was free, restarted"
+            problems=0
+            sleep 60
+          done
