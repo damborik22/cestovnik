@@ -1,6 +1,6 @@
 {
   "name": "cestovnik",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "Personal travel diary on Mapy.com maps (web app and iOS app)",
   "license": "AGPL-3.0-only",

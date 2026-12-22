@@ -5,7 +5,7 @@ import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos
 import { reverseGeocode, searchPlaces } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip } from './trips.js';
-import { visitsOf, newVisit, visitFields, sortVisits, yearsOf, nearestVisit, visitOfPhoto, daysApart, NEAR_DAYS } from './visits.js';
+import { visitsOf, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
@@ -350,21 +350,35 @@ function showDraftVisit(v) {
 }
 
 // Gives new photos to visits by the day they were taken: the one being edited
-// if it fits, else another one near that day, else a new visit is started.
+// if it fits, else the closest one, else a new visit is started. A visit covers
+// its date and the days of its photos, so a longer stay remains one visit.
 function placeNewPhotos(recs) {
   const before = draftVisits.length;
   const untouched = !draft.id && before === 1 && !draftPhotos.some((ph) => !ph.removed);
   // a new place is dated today until its first photos say otherwise
   if (untouched && draftVisit.date === today() && recs.some((r) => r.meta.takenAt)) draftVisit.date = null;
   const split = $('#seg-status button.active')?.dataset.status !== 'wish';
+  const daysFrom = (v, day) => Math.min(...[v.date, ...draftPhotos
+    .filter((ph) => !ph.removed && ph.takenAt && visitOfPhoto(ph, draftVisits) === v).map((ph) => ph.takenAt)]
+    .filter(Boolean).map((d) => daysApart(d, day)));
+  // photos already in the place stay where they are when a visit is added
+  const startVisit = (day) => {
+    const owners = draftPhotos.map((ph) => visitOfPhoto(ph, draftVisits));
+    const v = newVisit(day);
+    draftVisits.push(v);
+    draftPhotos.forEach((ph, i) => {
+      if (visitOfPhoto(ph, draftVisits) !== owners[i]) { ph.visitId = owners[i].id; ph.pinned = true; }
+    });
+    return v;
+  };
   let last = draftVisit;
   [...recs].sort((a, b) => (a.meta.takenAt || '~').localeCompare(b.meta.takenAt || '~')).forEach((rec) => {
     const day = rec.meta.takenAt?.slice(0, 10);
     let v = draftVisit;
-    if (day && !v.date) v.date = day;
-    if (day && split && daysApart(v.date, day) > NEAR_DAYS) {
-      v = nearestVisit(draftVisits, day);
-      if (daysApart(v.date, day) > NEAR_DAYS) { v = newVisit(day); draftVisits.push(v); }
+    if (day && !v.date && !(split && Number.isFinite(daysFrom(v, day)) && daysFrom(v, day) > GAP_DAYS)) v.date = day;
+    if (day && split && daysFrom(v, day) > GAP_DAYS) {
+      [v] = [...draftVisits].sort((a, b) => daysFrom(a, day) - daysFrom(b, day));
+      if (daysFrom(v, day) > GAP_DAYS) v = startVisit(day);
     }
     last = v;
     draftPhotos.push({ ...stagedEntry(rec), visitId: v.id });
@@ -457,6 +471,9 @@ async function saveDraft() {
       } else if (!ph.isNew && ph.removed && !ph.deleted) {
         await store.deletePhoto(ph.id);
         ph.deleted = true;
+      } else if (ph.pinned && !ph.removed) {
+        await store.setPhotoVisit(ph.id, ph.visitId);
+        ph.pinned = false;
       }
     }
     dropUnsaved();
