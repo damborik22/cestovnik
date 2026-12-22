@@ -23,8 +23,9 @@ let cancelled = false;
 let seq = 0;
 let thumbUrls = [];
 let picked = [];     // everything chosen for this import
+const failed = new Set(); // of those, not saved because of an error
 
-function metres(a, b) {
+export function metres(a, b) {
   const R = 6371000;
   const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -135,7 +136,7 @@ async function enrich(mySeq) {
   }
 }
 
-async function start(files) {
+export async function startBulk(files) {
   if (!files.length || busy) return;
   const mySeq = ++seq;
   thumbUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -228,11 +229,13 @@ async function runImport() {
             // one original in memory at a time
             await store.addPhoto({ ...rec.meta, placeId: saved.id }, await originalSource(ph.file));
             ph.saved = true;
+            failed.delete(ph.file);
             if (!g.cover && rec.meta.thumb) g.cover = rec.meta.id;
           } catch (e) {
             if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''))) throw e;
             console.warn('bulk photo failed', e);
             failedPhotos++;
+            failed.add(ph.file);
           }
           step();
         }
@@ -258,25 +261,27 @@ async function runImport() {
     busy = false;
     $('#btn-bulk-cancel').textContent = t('cancel');
     bar.classList.add('hidden');
-    if (finished) close(); else renderSize();
+    if (finished) close(true); else renderSize();
     if (created) await onDone();
   }
 }
 
-function close() {
+function close(imported = false) {
   if (busy) { cancelled = true; return; } // stop after the current photo
   seq++;
   $('#sheet-bulk').classList.add('hidden');
   thumbUrls.forEach((u) => URL.revokeObjectURL(u));
   thumbUrls = [];
-  dropPicked();
+  dropPicked(!imported);
   groups = [];
   $('#bulk-list').innerHTML = '';
 }
 
 // The app's copies of photos that were not imported (saved ones have moved).
-function dropPicked() {
-  picked.forEach((f) => f.discard?.());
+// After a cancel, photos from the share menu keep waiting.
+function dropPicked(cancelled = true) {
+  picked.forEach((f) => (cancelled || failed.has(f) ? f.release?.() : f.discard?.()));
+  failed.clear();
   picked = [];
 }
 
@@ -284,7 +289,7 @@ export function initBulk(theBanner, done) {
   banner = theBanner;
   onDone = done;
   initPhotoInput($('#bulk-input'), {
-    onPicked: start,
+    onPicked: startBulk,
     onProgress: (n, total) => banner(total ? t('picking_photos', n, total) : null),
     onFailed: (n) => banner(t('pick_failed', n), 6000),
   });
@@ -295,5 +300,5 @@ export function initBulk(theBanner, done) {
   $('#btn-bulk-all').addEventListener('click', () => { groups.forEach((g) => { if (!g.done && !g.dupe) g.on = true; }); renderList(); });
   $('#btn-bulk-none').addEventListener('click', () => { groups.forEach((g) => { g.on = false; }); renderList(); });
   $('#btn-bulk-import').addEventListener('click', runImport);
-  $('#btn-bulk-cancel').addEventListener('click', close);
+  $('#btn-bulk-cancel').addEventListener('click', () => close());
 }

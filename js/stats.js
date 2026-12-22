@@ -1,4 +1,5 @@
 // Travel statistics shown at the top of the "My places" list.
+import { visitsOf, yearsOf } from './visits.js';
 import { t } from './i18n.js';
 import { CATEGORIES } from './categories.js';
 
@@ -8,16 +9,16 @@ export const CZ_REGIONS = [
   { key: 'praha', cs: 'Praha', en: 'Prague', stems: ['praha', 'prague'] },
   { key: 'stc', cs: 'Středočeský', en: 'Central Bohemian', stems: ['středočes', 'central boh'] },
   { key: 'jhc', cs: 'Jihočeský', en: 'South Bohemian', stems: ['jihočes', 'south boh'] },
-  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeňsk', 'plzen'] },
-  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovarsk'] },
-  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky'] },
-  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['libereck'] },
-  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'kralovehrad'] },
-  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubick'] },
+  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeň', 'plzen', 'pilsen'] },
+  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovarsk', 'karlovy vary'] },
+  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky', 'ústí nad labem'] },
+  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['liberec'] },
+  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'kralovehrad', 'hradec král'] },
+  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubic'] },
   { key: 'vys', cs: 'Vysočina', en: 'Vysočina', stems: ['vysočin', 'vysocin'] },
   { key: 'jhm', cs: 'Jihomoravský', en: 'South Moravian', stems: ['jihomorav', 'south morav'] },
-  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouck'] },
-  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlínsk', 'zlinsk'] },
+  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouc'] },
+  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlín', 'zlinsk'] },
   { key: 'msk', cs: 'Moravskoslezský', en: 'Moravian-Silesian', stems: ['moravskoslez', 'moravian-sil', 'moravian sil'] },
 ];
 
@@ -54,12 +55,20 @@ function regionFromName(name) {
 }
 
 export function czRegionOf(place) {
-  if (place.countryCode && place.countryCode !== 'CZ') return null;
+  if (place.countryCode && place.countryCode.toUpperCase() !== 'CZ') return null;
   for (const name of [place.region, place.district, ...(place.regions || [])]) {
     const r = regionFromName(name);
     if (r) return r;
   }
   return null;
+}
+
+// Which part of the region filter a place belongs to: a kraj key, 'abroad',
+// or 'unknown' (added offline or without a Mapy.com key, not looked up yet).
+export function regionGroup(place) {
+  const code = (place.countryCode || '').toUpperCase();
+  if (code ? code !== 'CZ' : (place.country && !/^(česk|czech)/i.test(place.country))) return 'abroad';
+  return czRegionOf(place)?.key || 'unknown';
 }
 
 // "Jihomoravský kraj" / "Praha", for display
@@ -81,10 +90,9 @@ export function computeStats(places, summary) {
     const reg = czRegionOf(p);
     if (reg) regions.add(reg.key);
     if (p.country) countries.set(p.countryCode || p.country, p.country);
-    const y = (p.date || '').slice(0, 4);
-    if (y) years.set(y, (years.get(y) || 0) + 1);
+    yearsOf(p).filter((y) => y !== 'none').forEach((y) => years.set(y, (years.get(y) || 0) + 1));
   }
-  const dates = visited.map((p) => p.date).filter(Boolean).sort();
+  const dates = visited.flatMap((p) => visitsOf(p).map((v) => v.date)).filter(Boolean).sort();
   return {
     visited: visited.length,
     wish: places.length - visited.length,

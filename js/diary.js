@@ -3,7 +3,9 @@ import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
-import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
+import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
+import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip } from './trips.js';
+import { visitsOf, newVisit, visitFields, sortVisits, yearsOf, nearestVisit, visitOfPhoto, daysApart, NEAR_DAYS } from './visits.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
@@ -34,6 +36,10 @@ function inCat(p) {
   return ids.length ? ids.some((id) => !hiddenCats.has(id)) : !hiddenCats.has(NONE);
 }
 
+// The trip shown on the map on its own, or null. It overrides the category filter.
+let tripOnMap = null;
+const onMap = (p) => (tripOnMap ? inTrip(p, tripOnMap) : inCat(p));
+
 /* ---------------- helpers ---------------- */
 
 function today() {
@@ -47,6 +53,18 @@ function fmtDate(iso) {
   if (!y) return iso;
   return new Date(y, m - 1, d).toLocaleDateString(getLang() === 'cs' ? 'cs-CZ' : 'en-GB',
     { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function fmtRange(from, to) {
+  return from === to ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(to)}`;
+}
+
+// "12 May 2024", or "3× (2023, 2024, 2025)" for a place visited more often.
+function visitDates(p) {
+  const n = visitsOf(p).length;
+  if (n < 2) return p.date ? fmtDate(p.date) : '';
+  const years = yearsOf(p).filter((y) => y !== 'none');
+  return `${n}×${years.length ? ` (${years.join(', ')})` : ''}`;
 }
 
 function regionLine(p) {
@@ -74,13 +92,17 @@ function tracked(urls, blob) {
 async function refresh() {
   places = await store.allPlaces();
   summary = await store.photoSummary(places);
+  const shownTrip = tripOnMap && places.filter((p) => inTrip(p, tripOnMap)).length;
+  if (!shownTrip) tripOnMap = null;
+  $('#trip-bar').classList.toggle('hidden', !tripOnMap);
+  $('#trip-bar-name').textContent = tripOnMap ? `🧭 ${tripOnMap} (${shownTrip})` : '';
   pinUrls.forEach((u) => URL.revokeObjectURL(u));
   pinUrls = [];
   markers.forEach((m) => m.remove());
   markers.clear();
   for (const p of places) {
     const thumb = summary.get(p.id)?.thumb;
-    if (!inCat(p)) continue;
+    if (!onMap(p)) continue;
     // with a category the circle takes its colour (visited places show their photo)
     const main = placeCats(p)[0];
     const inner = thumb
@@ -115,11 +137,18 @@ async function showPlace(id) {
   if (moving) return;
   const p = await store.getPlace(id);
   if (!p) return;
-  if (!inCat(p)) { showCatsOf(p); await refresh(); }
+  if (!onMap(p)) {
+    tripOnMap = null;
+    if (!inCat(p)) showCatsOf(p);
+    await refresh();
+  }
   const photos = await store.photosFor(id);
   detailUrls.forEach((u) => URL.revokeObjectURL(u));
   detailUrls = [];
-  viewerPhotos = photos;
+  // newest visit first; a place visited once looks as it always did
+  const all = visitsOf(p);
+  const visits = sortVisits(all).reverse().map((v) => ({ ...v, photos: photos.filter((ph) => visitOfPhoto(ph, all).id === v.id) }));
+  viewerPhotos = visits.flatMap((v) => v.photos);
 
   const el = $('#detail-body');
   el.innerHTML = `
@@ -127,13 +156,18 @@ async function showPlace(id) {
       <span class="chip chip-${p.status}">${p.status === 'wish' ? t('status_wish') : t('status_visited')}</span>
       ${placeCats(p).map((c) => `<span class="chip chip-cat" style="background:${c.color}">${c.icon} ${esc(catLabel(c))}</span>`).join('')}
       <h2>${esc(p.name) || t('unnamed')}</h2>
-      <p class="muted">${esc([p.date ? fmtDate(p.date) : '', regionLine(p)].filter(Boolean).join(' · '))}</p>
+      <p class="muted">${esc([visitDates(p), regionLine(p)].filter(Boolean).join(' · '))}</p>
     </div>
     ${p.notes ? `<p class="notes">${esc(p.notes).replace(/\n/g, '<br>')}</p>` : ''}
-    ${photos.length ? `<div class="photo-grid">${photos.map((ph, i) => `
-      <button class="ph" data-i="${i}"><img src="${tracked(detailUrls, ph.thumb)}" alt=""></button>`).join('')}
-    </div>` : ''}
+    ${visits.map((v) => `
+      ${visits.length > 1 ? `<h3 class="visit-head">${v.date ? esc(fmtDate(v.date)) : t('year_none')}</h3>` : ''}
+      ${v.trip ? `<button type="button" class="trip-link" data-trip="${esc(v.trip)}">🧭 ${esc(v.trip)} ›</button>` : ''}
+      ${v.note ? `<p class="notes">${esc(v.note).replace(/\n/g, '<br>')}</p>` : ''}
+      ${v.photos.length ? `<div class="photo-grid">${v.photos.map((ph) => `
+        <button class="ph" data-i="${viewerPhotos.indexOf(ph)}"><img src="${tracked(detailUrls, ph.thumb)}" alt=""></button>`).join('')}
+      </div>` : ''}`).join('')}
   `;
+  el.querySelectorAll('.trip-link').forEach((b) => b.addEventListener('click', () => showTrip(b.dataset.trip)));
   el.querySelectorAll('.ph').forEach((b) => b.addEventListener('click', () => openViewer(Number(b.dataset.i))));
   $('#btn-detail-edit').onclick = () => openEditor(p, photos);
   $('#btn-detail-nav').href = `https://mapy.com/fnc/v1/route?end=${p.lon},${p.lat}&routeType=car_fast&navigate=true`;
@@ -205,16 +239,32 @@ function initViewer() {
 let draft = null;          // place being edited
 let draftPhotos = [];      // [{ id, thumb, takenAt, file?, meta?, isNew, removed }]
 let draftCats = [];        // category ids, main one first
+let draftVisits = [];      // [{ id, date, trip, note }]
+let draftVisit = null;     // the one of them the fields and photos are showing
 let draftUrls = [];
 let saving = false;
+
+// The cover: the starred photo, or the earliest one until a star is given.
+function coverId() {
+  const kept = draftPhotos.filter((ph) => !ph.removed);
+  if (kept.some((ph) => ph.id === draft.coverPhotoId)) return draft.coverPhotoId;
+  const early = [...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'));
+  return (early.find((ph) => ph.thumb) || early[0])?.id || null; // same choice as store.photoSummary
+}
 
 function renderDraftPhotos() {
   draftUrls.forEach((u) => URL.revokeObjectURL(u));
   draftUrls = [];
   const grid = $('#edit-photos');
-  grid.innerHTML = draftPhotos.map((ph, i) => ph.removed ? '' : `
+  const cover = coverId();
+  const several = draftPhotos.filter((ph) => !ph.removed).length > 1;
+  const here = (ph) => visitOfPhoto(ph, draftVisits) === draftVisit;
+  $('#edit-cover-hint').classList.toggle('hidden', !several);
+  grid.innerHTML = draftPhotos.map((ph, i) => ph.removed || !here(ph) ? '' : `
     <div class="ph"><img src="${tracked(draftUrls, ph.thumb)}" alt="">
       ${ph.isNew && ph.meta && ph.meta.lat == null ? `<span class="no-gps" title="${t('no_gps_badge')}">⚠︎ GPS</span>` : ''}
+      ${several ? `<button type="button" class="ph-star${ph.id === cover ? ' on' : ''}" data-i="${i}"
+        aria-label="${t('cover_photo')}" aria-pressed="${ph.id === cover}">${ph.id === cover ? '★' : '☆'}</button>` : ''}
       <button class="ph-del" data-i="${i}" aria-label="${t('remove')}">✕</button></div>`).join('');
   // warn when newly added photos carry no position
   const fresh = draftPhotos.filter((ph) => ph.isNew && !ph.removed && ph.meta);
@@ -225,6 +275,10 @@ function renderDraftPhotos() {
     warn.textContent = (missing === fresh.length ? t('gps_none', missing) : t('gps_some', missing, fresh.length))
       + ' ' + t('gps_tip');
   }
+  grid.querySelectorAll('.ph-star').forEach((b) => b.addEventListener('click', () => {
+    draft.coverPhotoId = draftPhotos[Number(b.dataset.i)].id;
+    renderDraftPhotos();
+  }));
   grid.querySelectorAll('.ph-del').forEach((b) => b.addEventListener('click', () => {
     draftPhotos[Number(b.dataset.i)].removed = true;
     renderDraftPhotos();
@@ -245,6 +299,82 @@ function renderDraftCats() {
   }));
 }
 
+// The trip menu in the editor; its last choice opens a field for a new name.
+function renderDraftTrip() {
+  const sel = $('#edit-trip');
+  const mine = draftVisit.trip;
+  const names = allTrips(places).map((x) => x.name);
+  draftVisits.forEach((v) => { if (v.trip && !names.includes(v.trip)) names.unshift(v.trip); });
+  sel.replaceChildren(new Option(t('trip_none'), ''), ...names.map((n) => new Option(n, n)),
+    new Option(t('trip_new_option')));
+  sel.selectedIndex = mine ? names.indexOf(mine) + 1 : 0;
+  $('#edit-trip-new').value = '';
+  $('#edit-trip-new').classList.add('hidden');
+}
+const newTripChosen = () => $('#edit-trip').selectedIndex === $('#edit-trip').options.length - 1;
+
+// Takes what is typed in the fields into the visit they are showing.
+function keepVisitFields() {
+  draftVisit.date = $('#edit-date').value || null;
+  draftVisit.note = $('#edit-visit-note').value.trim();
+  draftVisit.trip = (newTripChosen() ? matchTrip([...places, { visits: draftVisits }], $('#edit-trip-new').value) : $('#edit-trip').value) || null;
+}
+
+function renderVisitChips() {
+  const several = draftVisits.length > 1;
+  const wish = $('#seg-status button.active')?.dataset.status === 'wish';
+  $('#edit-visits').innerHTML = (several ? sortVisits(draftVisits).map((v) => `
+    <button type="button" class="cat-chip${v === draftVisit ? ' on' : ''}" data-id="${esc(v.id)}" style="--c:var(--brand)">${v.date ? esc(fmtDate(v.date)) : t('year_none')}</button>`).join('') : '')
+    + (wish && !several ? '' : `<button type="button" class="cat-chip add-visit" style="--c:var(--brand)">${t('visit_add')}</button>`);
+  $('#edit-visits').querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
+    keepVisitFields();
+    showDraftVisit(draftVisits.find((v) => v.id === b.dataset.id));
+  }));
+  $('#edit-visits .add-visit')?.addEventListener('click', () => {
+    keepVisitFields();
+    const v = newVisit();
+    draftVisits.push(v);
+    showDraftVisit(v);
+  });
+  $('#edit-visit-note-field').classList.toggle('hidden', !several && !draftVisit.note);
+  $('#btn-visit-remove').classList.toggle('hidden', !several);
+}
+
+function showDraftVisit(v) {
+  draftVisit = v;
+  $('#edit-date').value = v.date || '';
+  $('#edit-visit-note').value = v.note || '';
+  renderDraftTrip();
+  renderVisitChips();
+  renderDraftPhotos();
+}
+
+// Gives new photos to visits by the day they were taken: the one being edited
+// if it fits, else another one near that day, else a new visit is started.
+function placeNewPhotos(recs) {
+  const before = draftVisits.length;
+  const untouched = !draft.id && before === 1 && !draftPhotos.some((ph) => !ph.removed);
+  // a new place is dated today until its first photos say otherwise
+  if (untouched && draftVisit.date === today() && recs.some((r) => r.meta.takenAt)) draftVisit.date = null;
+  const split = $('#seg-status button.active')?.dataset.status !== 'wish';
+  let last = draftVisit;
+  [...recs].sort((a, b) => (a.meta.takenAt || '~').localeCompare(b.meta.takenAt || '~')).forEach((rec) => {
+    const day = rec.meta.takenAt?.slice(0, 10);
+    let v = draftVisit;
+    if (day && !v.date) v.date = day;
+    if (day && split && daysApart(v.date, day) > NEAR_DAYS) {
+      v = nearestVisit(draftVisits, day);
+      if (daysApart(v.date, day) > NEAR_DAYS) { v = newVisit(day); draftVisits.push(v); }
+    }
+    last = v;
+    draftPhotos.push({ ...stagedEntry(rec), visitId: v.id });
+  });
+  if (draftVisits.length === 1) draftPhotos.forEach((ph) => { if (ph.isNew) ph.visitId = null; });
+  const added = draftVisits.length - before;
+  if (added) banner(t('visits_added', added), 6000);
+  return last;
+}
+
 function setStatusSeg(status) {
   document.querySelectorAll('#seg-status button').forEach((b) => {
     b.classList.toggle('active', b.dataset.status === status);
@@ -259,25 +389,27 @@ function openEditor(place, photos = [], staged = []) {
   if (moving) return;
   draft = { ...place };
   draftPhotos = [
-    ...photos.map((ph) => ({ id: ph.id, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
-    ...staged.map(stagedEntry),
+    ...photos.map((ph) => ({ id: ph.id, visitId: ph.visitId, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
   ];
   $('#edit-title').textContent = place.id ? t('edit_place') : t('new_place');
   $('#edit-name').value = draft.name || '';
-  $('#edit-date').value = draft.date || '';
   $('#edit-notes').value = draft.notes || '';
   $('#edit-where').textContent = regionLine(draft) || `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)}`;
   setStatusSeg(draft.status || 'visited');
   draftCats = (draft.categories || []).filter((id) => category(id));
   renderDraftCats();
+  draftVisits = visitsOf(draft).map((v) => ({ ...v }));
+  draftVisit = sortVisits(draftVisits).filter((v) => v.date).pop() || draftVisits[0]; // the latest
+  showDraftVisit(staged.length ? placeNewPhotos(staged) : draftVisit);
   $('#btn-edit-delete').classList.toggle('hidden', !place.id);
-  renderDraftPhotos();
   openSheet('#sheet-edit');
 }
 
-// Photos picked but not saved: the app's copies aren't needed any more.
-function dropUnsaved() {
-  draftPhotos.filter((ph) => ph.isNew).forEach((ph) => ph.file.discard?.());
+// Photos in the draft that were not saved: the app's copies aren't needed any
+// more. After a cancel, photos from the share menu keep waiting.
+function dropUnsaved(cancelled = false) {
+  draftPhotos.filter((ph) => ph.isNew)
+    .forEach((ph) => (cancelled ? ph.file.release?.() : ph.file.discard?.()));
 }
 
 // Shared by both "add photos" buttons.
@@ -302,25 +434,25 @@ async function saveDraft() {
   $('#btn-edit-save').disabled = true;
   try {
     const status = $('#seg-status button.active')?.dataset.status || 'visited';
-    const kept = draftPhotos.filter((ph) => !ph.removed);
-    const coverOk = kept.some((ph) => ph.id === draft.coverPhotoId);
-    const cover = coverOk ? draft.coverPhotoId
-      : ([...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'))[0]?.id || null);
+    keepVisitFields();
+    // a visit that was added but left empty is not kept
+    const used = draftVisits.filter((v) => v === draftVisits[0] || v.date || v.trip || v.note
+      || draftPhotos.some((ph) => !ph.removed && ph.visitId === v.id));
     const saved = await store.savePlace({
       ...draft,
       name: $('#edit-name').value.trim(),
-      date: $('#edit-date').value || null,
+      ...visitFields(used),
       notes: $('#edit-notes').value.trim(),
       status,
       categories: [...draftCats],
-      coverPhotoId: cover,
+      coverPhotoId: coverId(),
     });
     // from here on a retried save updates this place instead of creating another
     draft = saved;
     for (const ph of draftPhotos) {
       if (ph.isNew && !ph.removed) {
         // one original in memory at a time
-        await store.addPhoto({ ...ph.meta, placeId: saved.id }, await originalSource(ph.file));
+        await store.addPhoto({ ...ph.meta, placeId: saved.id, visitId: ph.visitId || null }, await originalSource(ph.file));
         ph.isNew = false;
       } else if (!ph.isNew && ph.removed && !ph.deleted) {
         await store.deletePhoto(ph.id);
@@ -329,7 +461,7 @@ async function saveDraft() {
     }
     dropUnsaved();
     closeSheet('#sheet-edit');
-    if (!inCat({ categories: draftCats })) showCatsOf({ categories: draftCats }); // else the saved place would vanish
+    if (!tripOnMap && !inCat({ categories: draftCats })) showCatsOf({ categories: draftCats }); // else the saved place would vanish
     await refresh();
     await showPlace(saved.id);
     if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
@@ -348,7 +480,7 @@ async function deleteDraft() {
   if (!window.confirm(t('confirm_delete', draft.name || t('unnamed')))) return;
   try {
     await store.deletePlace(draft.id);
-    dropUnsaved();
+    dropUnsaved(true);
     closeSheet('#sheet-edit');
     await refresh();
   } catch (e) {
@@ -359,21 +491,27 @@ async function deleteDraft() {
 
 function initEditor() {
   document.querySelectorAll('#seg-status button').forEach((b) => {
-    b.addEventListener('click', () => setStatusSeg(b.dataset.status));
+    b.addEventListener('click', () => { setStatusSeg(b.dataset.status); keepVisitFields(); renderVisitChips(); });
   });
   initPhotoInput($('#edit-photo-input'), { ...picking, onPicked: async (files) => {
     const recs = await addFilesToDraft(files);
-    recs.forEach((rec) => draftPhotos.push(stagedEntry(rec)));
-    // first photos of a place without a date: use the photo date
-    if (!$('#edit-date').value) {
-      const d = recs.map((r) => r.meta.takenAt).filter(Boolean).sort()[0];
-      if (d) $('#edit-date').value = d.slice(0, 10);
-    }
-    renderDraftPhotos();
+    if (!recs.length) return;
+    keepVisitFields();
+    showDraftVisit(placeNewPhotos(recs));
   } });
+  $('#edit-trip').addEventListener('change', () => {
+    $('#edit-trip-new').classList.toggle('hidden', !newTripChosen());
+    if (newTripChosen()) $('#edit-trip-new').focus();
+  });
+  $('#edit-date').addEventListener('change', () => { keepVisitFields(); renderVisitChips(); renderDraftPhotos(); });
+  $('#btn-visit-remove').addEventListener('click', () => {
+    if (!window.confirm(t('visit_confirm_remove'))) return;
+    draftVisits = draftVisits.filter((v) => v !== draftVisit);
+    showDraftVisit(sortVisits(draftVisits)[0]);
+  });
   $('#btn-edit-save').addEventListener('click', saveDraft);
   $('#btn-edit-delete').addEventListener('click', deleteDraft);
-  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(); closeSheet('#sheet-edit'); });
+  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(true); closeSheet('#sheet-edit'); });
 }
 
 /* ---------------- adding places ---------------- */
@@ -478,7 +616,15 @@ function endPickMode() {
   document.body.classList.remove('picking');
 }
 
-async function addFromPhotos(files) {
+// Opens the editor of an existing place with these photos added.
+export async function addPhotosToPlace(id, files) {
+  const place = await store.getPlace(id);
+  if (!place) { files.forEach((f) => f.release?.()); return; }
+  const [photos, recs] = [await store.photosFor(id), await addFilesToDraft(files)];
+  openEditor(place, photos, recs);
+}
+
+export async function addFromPhotos(files) {
   endPickMode();
   const recs = await addFilesToDraft(files);
   if (!recs.length) return;
@@ -534,41 +680,236 @@ function initLongPress() {
 /* ---------------- list ---------------- */
 
 let listUrls = [];
+let region = ''; // '' = everywhere, a kraj key, 'abroad' or 'unknown'
+let year = '';   // '' = any, '2026', or 'none' for places without a date
+
+// Rows are places or trips: { years: [...], regions: [...] }
+const inYear = (r) => !year || r.years.includes(year);
+const inRegion = (r) => !region || r.regions.includes(region);
+
+function countBy(rows, field) {
+  const counts = new Map();
+  rows.forEach((r) => new Set(r[field]).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1)));
+  return counts;
+}
+
+function fillMenu(sel, all, rows, counts, value) {
+  sel.replaceChildren(new Option(all, ''),
+    ...rows.map((r) => new Option(`${r.label} (${counts.get(r.key) || 0})`, r.key)));
+  sel.value = value;
+  sel.classList.toggle('on', !!value);
+}
+
+function renderYearMenu(list) {
+  const counts = countBy(list, 'years');
+  const years = [...new Set([...counts.keys(), year])].filter((y) => y && y !== 'none').sort().reverse();
+  const rows = years.map((y) => ({ key: y, label: y }));
+  if (counts.has('none') || year === 'none') rows.push({ key: 'none', label: t('year_none') });
+  fillMenu($('#list-year'), t('year_all'), rows, counts, year);
+}
+
+// Fills the region menu with the regions these places are in.
+function renderRegionMenu(list) {
+  const counts = countBy(list, 'regions');
+  const lang = getLang();
+  const kraje = CZ_REGIONS.map((r) => ({ key: r.key, label: lang === 'cs' ? r.cs : r.en }))
+    .sort((a, b) => a.label.localeCompare(b.label, lang));
+  const rows = [...kraje, { key: 'abroad', label: t('region_abroad') }, { key: 'unknown', label: t('region_unknown') }]
+    .filter((r) => counts.has(r.key) || r.key === region);
+  fillMenu($('#list-region'), t('region_all'), rows, counts, region);
+}
+
+// One place as a list row (list, trip and trip editor).
+function placeRow(p, urls, end = '', dates = visitDates(p), key = p.id) {
+  const th = summary.get(p.id)?.thumb;
+  return `<li data-id="${esc(p.id)}" data-key="${esc(key)}">
+      <div class="li-thumb li-${p.status}">${th ? `<img src="${tracked(urls, th)}" alt="">` : (p.status === 'wish' ? '★' : '●')}</div>
+      <div class="li-text">
+        <b>${esc(p.name) || t('unnamed')}</b>
+        <span>${esc([dates, regionLine(p)].filter(Boolean).join(' · '))}</span>
+      </div>
+      ${end}
+    </li>`;
+}
+function photoCount(p) {
+  const n = summary.get(p.id)?.count || 0;
+  return n ? `<span class="li-count">📷 ${n}</span>` : '';
+}
+
+function renderTripList(trips) {
+  const ul = $('#list-ul');
+  ul.innerHTML = trips.map((x, i) => {
+    const th = x.stops.map((s) => summary.get(s.place.id)?.thumb).find(Boolean);
+    return `<li data-i="${i}">
+      <div class="li-thumb li-visited">${th ? `<img src="${tracked(listUrls, th)}" alt="">` : '🧭'}</div>
+      <div class="li-text"><b>${esc(x.name)}</b><span>${esc(fmtRange(x.from, x.to))}</span></div>
+      <span class="li-count">📍 ${x.stops.length}</span>
+    </li>`;
+  }).join('') || `<li class="empty">${t(allTrips(places).length ? 'trips_no_match' : 'trips_empty')}</li>`;
+  ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => showTrip(trips[li.dataset.i].name)));
+}
 
 function renderList() {
   listUrls.forEach((u) => URL.revokeObjectURL(u));
   listUrls = [];
-  const off = hiddenCats.size;
+  const tripsTab = filter === 'trips';
+  const off = tripsTab ? 0 : hiddenCats.size; // trips always show all their places
   $('#list-filter-note').classList.toggle('hidden', !off);
   $('#list-filter-note span').textContent = t('filter_note', off);
-  const items = places
-    .filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
-    .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
+  $('#list-filters').classList.toggle('hidden', !places.length);
+  $('#btn-trip-new').classList.toggle('hidden', !tripsTab || !places.length);
+  const rows = tripsTab
+    ? allTrips(places).map((trip) => ({
+      trip,
+      years: trip.stops.map((x) => (x.visit.date || '').slice(0, 4) || 'none'),
+      regions: trip.stops.map((x) => regionGroup(x.place)),
+    }))
+    : places.filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
+      .map((p) => ({ p, years: yearsOf(p), regions: [regionGroup(p)] }));
+  // each menu counts what the other one lets through
+  renderRegionMenu(rows.filter(inYear));
+  renderYearMenu(rows.filter(inRegion));
+  const fits = rows.filter((r) => inRegion(r) && inYear(r));
   document.querySelectorAll('#seg-filter button').forEach((b) => {
     b.classList.toggle('active', b.dataset.filter === filter);
   });
   renderStats($('#stats'), places, summary, getLang());
+  if (tripsTab) { renderTripList(fits.map((r) => r.trip)); return; }
+  const items = fits.map((r) => r.p)
+    .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
   const ul = $('#list-ul');
   if (!items.length) {
-    ul.innerHTML = `<li class="empty">${t('list_empty')}</li>`;
+    ul.innerHTML = `<li class="empty">${t(places.length ? 'list_no_match' : 'list_empty')}</li>`;
     return;
   }
-  ul.innerHTML = items.map((p) => {
-    const th = summary.get(p.id)?.thumb;
-    const n = summary.get(p.id)?.count || 0;
-    return `<li data-id="${p.id}">
-      <div class="li-thumb li-${p.status}">${th ? `<img src="${tracked(listUrls, th)}" alt="">` : (p.status === 'wish' ? '★' : '●')}</div>
-      <div class="li-text">
-        <b>${esc(p.name) || t('unnamed')}</b>
-        <span>${esc([p.date ? fmtDate(p.date) : '', regionLine(p)].filter(Boolean).join(' · '))}</span>
-      </div>
-      ${n ? `<span class="li-count">📷 ${n}</span>` : ''}
-    </li>`;
-  }).join('');
+  ul.innerHTML = items.map((p) => placeRow(p, listUrls, photoCount(p))).join('');
   ul.querySelectorAll('li[data-id]').forEach((li) => li.addEventListener('click', () => {
     toggleList(false);
     showPlace(li.dataset.id);
   }));
+}
+
+/* ---------------- trips ---------------- */
+
+let tripUrls = [];
+
+function showTrip(name) {
+  const trip = allTrips(places).find((x) => x.name === name);
+  if (!trip || moving) return;
+  tripUrls.forEach((u) => URL.revokeObjectURL(u));
+  tripUrls = [];
+  $('#trip-name').textContent = trip.name;
+  $('#trip-info').textContent = [fmtRange(trip.from, trip.to), t('trip_places', trip.stops.length)].filter(Boolean).join(' · ');
+  const ul = $('#trip-list');
+  ul.innerHTML = trip.stops.map((s) => placeRow(s.place, tripUrls, '', s.visit.date ? fmtDate(s.visit.date) : '')).join('');
+  ul.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => {
+    toggleList(false);
+    showPlace(li.dataset.id);
+  }));
+  $('#btn-trip-edit').onclick = () => editTrip(trip.name);
+  $('#btn-trip-map').onclick = () => showTripOnMap(trip);
+  openSheet('#sheet-trip');
+}
+
+async function showTripOnMap(trip) {
+  closeSheet('#sheet-trip');
+  toggleList(false);
+  tripOnMap = trip.name;
+  await refresh();
+  map.fitBounds(trip.stops.map((s) => [s.place.lat, s.place.lon]),
+    { paddingTopLeft: [40, 170], paddingBottomRight: [70, 60], maxZoom: 14 });
+}
+
+// Trip editor: its name and a tick for each visit.
+let tripOld = null;         // name before the edit, null for a new trip
+let tripKeys = new Set();     // visits ticked, see allVisits()
+let tripSaving = false;
+
+function editTrip(name) {
+  tripOld = name;
+  tripKeys = new Set(allVisits(places).filter((s) => name && s.visit.trip === name).map((s) => s.key));
+  $('#trip-edit-title').textContent = t(name ? 'trip_edit' : 'trip_new');
+  $('#trip-edit-name').value = name || '';
+  $('#trip-edit-find').value = '';
+  $('#btn-trip-ungroup').classList.toggle('hidden', !name);
+  renderTripPicker();
+  openSheet('#sheet-trip-edit');
+}
+
+function renderTripPicker() {
+  tripUrls.forEach((u) => URL.revokeObjectURL(u));
+  tripUrls = [];
+  const q = $('#trip-edit-find').value.trim().toLowerCase();
+  const date = (s) => (s.visit.date ? fmtDate(s.visit.date) : '');
+  const when = (s) => s.visit.date || s.place.createdAt || '';
+  const mine = (s) => (tripOld && s.visit.trip === tripOld ? 1 : 0); // its places first
+  const list = allVisits(places)
+    .filter((s) => !q || `${s.place.name} ${regionLine(s.place)} ${date(s)}`.toLowerCase().includes(q))
+    .sort((a, b) => mine(b) - mine(a) || when(b).localeCompare(when(a)));
+  const ul = $('#trip-edit-list');
+  const other = ({ trip }) => (trip && trip !== tripOld ? `<span class="li-count li-trip">🧭 ${esc(trip)}</span>` : '');
+  ul.innerHTML = list.map((s) => placeRow(s.place, tripUrls, `${other(s.visit)}<span class="tick"></span>`, date(s), s.key)).join('')
+    || `<li class="empty">${t('list_no_match')}</li>`;
+  const count = () => { $('#trip-edit-count').textContent = t('trip_places', tripKeys.size); };
+  count();
+  ul.querySelectorAll('li[data-id]').forEach((li) => {
+    const { key } = li.dataset;
+    const mark = () => {
+      li.classList.toggle('on', tripKeys.has(key));
+      li.setAttribute('aria-checked', tripKeys.has(key));
+    };
+    li.setAttribute('role', 'checkbox');
+    mark();
+    li.addEventListener('click', () => {
+      if (!tripKeys.delete(key)) tripKeys.add(key);
+      mark();
+      count();
+    });
+  });
+}
+
+async function storeTrip(name, keys) {
+  if (tripSaving) return false;
+  tripSaving = true;
+  try {
+    await saveTrip(places, tripOld, name, keys);
+    if (tripOnMap && tripOnMap === tripOld) tripOnMap = name;
+    return true;
+  } catch (e) {
+    console.error(e);
+    banner(t('save_failed', e.message || e), 6000);
+    return false;
+  } finally {
+    tripSaving = false;
+    await refresh();
+  }
+}
+
+async function saveTripEdit() {
+  let name = cleanTrip($('#trip-edit-name').value);
+  if (!name) { banner(t('trip_need_name'), 4000); $('#trip-edit-name').focus(); return; }
+  if (!tripKeys.size) { banner(t('trip_need_places'), 4000); return; }
+  const same = matchTrip(places, name);
+  // another trip already has this name: its places stay in, both become one
+  if (places.some((p) => inTrip(p, same)) && same !== tripOld) {
+    if (!window.confirm(t('trip_merge', same))) return;
+    name = same;
+  }
+  if (await storeTrip(name, tripKeys)) showTrip(name);
+}
+
+async function ungroupTrip() {
+  if (!window.confirm(t('trip_confirm_ungroup', tripOld))) return;
+  if (await storeTrip(null, new Set())) closeSheet('#sheet-trip-edit');
+}
+
+function initTrips() {
+  $('#btn-trip-new').addEventListener('click', () => editTrip(null));
+  $('#trip-edit-find').addEventListener('input', renderTripPicker);
+  $('#btn-trip-save').addEventListener('click', saveTripEdit);
+  $('#btn-trip-ungroup').addEventListener('click', ungroupTrip);
+  $('#trip-bar-name').addEventListener('click', () => showTrip(tripOnMap));
+  $('#trip-bar-close').addEventListener('click', () => { tripOnMap = null; refresh(); });
 }
 
 // Filter sheet: switch categories on and off (map and list).
@@ -714,6 +1055,7 @@ export async function initDiary(theMap, theBanner) {
   initEditor();
   initLongPress();
   initSearch();
+  initTrips();
 
   $('#btn-add').addEventListener('click', startPickMode);
   $('#btn-filter').addEventListener('click', openFilter);
@@ -734,6 +1076,8 @@ export async function initDiary(theMap, theBanner) {
   initPhotoInput($('#pick-photo-input'), { ...picking, onPicked: addFromPhotos });
 
   $('#btn-list').addEventListener('click', () => toggleList($('#list-panel').classList.contains('hidden')));
+  $('#list-year').addEventListener('change', (e) => { year = e.target.value; renderList(); });
+  $('#list-region').addEventListener('change', (e) => { region = e.target.value; renderList(); });
   document.querySelectorAll('#seg-filter button').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.filter;
     renderList();

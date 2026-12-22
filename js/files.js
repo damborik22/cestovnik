@@ -66,6 +66,7 @@ export async function savePhotoFile(photo, source) {
     if (source.savedAs !== photo) { // a retried save finds it already moved
       await native.commit({ file: source.path, photo, size: source.size });
       source.savedAs = photo;
+      source.removeShared();
     }
     return source.size;
   }
@@ -112,17 +113,43 @@ export class PickedPhoto {
     this.dateTime = p.dateTime || null; // "YYYY:MM:DD HH:MM:SS", as in EXIF
     this.lat = p.lat ?? null;
     this.lon = p.lon ?? null;
+    this.shared = p.shared || null; // id in the inbox of the share menu
     this.thumb = p.thumb ? new Blob([fromBase64(p.thumb)], { type: 'image/jpeg' }) : null;
   }
 
-  discard() { return discard(this.path); }
+  // Not wanted: removes the app's copy, and the one waiting from the share menu.
+  discard() { this.release(); this.removeShared(); }
+
+  // Not saved now: a shared photo stays waiting and is offered again.
+  release() { return discard(this.path); }
+
+  removeShared() {
+    if (!this.shared) return;
+    native.removeShared({ id: this.shared }).catch((e) => console.warn('shared photo not removed', e));
+    this.shared = null;
+  }
 }
 
 // Opens the photo picker. Resolves to { photos, failed } once all are copied.
-export function pickPhotos(onProgress) {
+export const pickPhotos = (onProgress) => collect('pickPhotos', onProgress);
+
+// Photos sent from the share menu of another app: ids of those waiting, and
+// all of them as PickedPhotos (same result as pickPhotos).
+let warned = false;
+export async function sharedIds() {
+  const { available, ids } = await native.sharedIds();
+  if (!available && !warned) {
+    warned = true; // shows up in Settings > Diagnostics
+    console.warn('share menu: the app group is missing in this build');
+  }
+  return ids || [];
+}
+export const takeShared = (onProgress) => collect('takeShared', onProgress);
+
+function collect(method, onProgress) {
   return new Promise((resolve, reject) => {
     const photos = [];
-    native.pickPhotos({}, (r, err) => {
+    native[method]({}, (r, err) => {
       if (err) { reject(new Error(err.message || String(err))); return; }
       if (!r) return;
       if (r.done) { resolve({ photos, failed: r.failed || 0 }); return; }

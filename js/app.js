@@ -8,10 +8,11 @@ import { hasFiles, usedBytes } from './files.js';
 import { moveOriginalsToFiles, saveCopy } from './store.js';
 import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
+import { initShared } from './shared.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.11.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -48,7 +49,7 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && sheet.id !== 'sheet-edit' && sheet.id !== 'sheet-bulk') closeSheets(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared'].includes(sheet.id)) closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 
@@ -360,6 +361,7 @@ initBulk(banner, reload);
 initDiary(map, banner)
   .then(async () => {
     if (!hasFiles) return;
+    initShared(banner);
     // older versions kept photos and the map in the web view's database
     await saveCopy();
     await moveOriginalsToFiles();

@@ -54,6 +54,12 @@
     </div>
   </div>
 
+  <!-- Shown while the map shows one trip only -->
+  <div id="trip-bar" class="hidden">
+    <button id="trip-bar-name"></button>
+    <button id="trip-bar-close" data-i18n-title="trip_show_all" aria-label="Show all places">✕</button>
+  </div>
+
   <div id="banner" class="banner hidden"></div>
 
   <div class="fab-stack">
@@ -193,6 +199,54 @@
     </div>
   </div>
 
+  <!-- Trip: its places -->
+  <div id="sheet-trip" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <div class="detail-head"><h2 id="trip-name"></h2><p id="trip-info" class="muted"></p></div>
+      <ul id="trip-list" class="place-list"></ul>
+      <div class="row-actions">
+        <button id="btn-trip-edit" class="btn-secondary" data-i18n="edit">Upravit</button>
+        <button id="btn-trip-map" class="btn-primary" data-i18n="trip_show_map">Zobrazit na mapě</button>
+      </div>
+      <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
+  <!-- Trip editor: name and which places belong to it -->
+  <div id="sheet-trip-edit" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 id="trip-edit-title"></h2>
+      <label class="field">
+        <span data-i18n="trip_name">Název výletu</span>
+        <input id="trip-edit-name" type="text" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
+      </label>
+      <label class="field">
+        <span><span data-i18n="trip_pick">Místa ve výletu</span> · <span id="trip-edit-count"></span></span>
+        <input id="trip-edit-find" type="search" autocomplete="off" autocorrect="off" data-i18n-ph="trip_find_ph">
+      </label>
+      <ul id="trip-edit-list" class="place-list"></ul>
+      <button id="btn-trip-save" class="btn-primary" data-i18n="save">Uložit</button>
+      <button id="btn-trip-ungroup" class="btn-close" data-i18n="trip_ungroup">Zrušit výlet (místa zůstanou)</button>
+      <button class="btn-close" data-close data-i18n="cancel">Zrušit</button>
+    </div>
+  </div>
+
+  <!-- Photos sent from the share menu (installed app) -->
+  <div id="sheet-shared" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 id="shared-title"></h2>
+      <div id="shared-photos" class="photo-grid"></div>
+      <button id="btn-shared-new" class="btn-primary" data-i18n="shared_new">Nové místo</button>
+      <button id="btn-shared-split" class="btn-secondary hidden"></button>
+      <label id="shared-existing" class="field">
+        <span data-i18n="shared_existing">Nebo přidat k místu, které už máš</span>
+        <select id="shared-place"></select>
+      </label>
+      <button id="btn-shared-later" class="btn-close" data-i18n="shared_later">Později</button>
+      <button id="btn-shared-discard" class="btn-danger" data-i18n="shared_discard">Nepřidávat</button>
+    </div>
+  </div>
+
   <!-- Bulk import review -->
   <div id="sheet-bulk" class="sheet sheet-tall hidden" role="dialog">
     <div class="sheet-card">
@@ -241,22 +295,34 @@
         <input id="edit-name" type="text" autocomplete="off">
       </label>
       <label class="field">
+        <span data-i18n="notes">Poznámky</span>
+        <textarea id="edit-notes" rows="4"></textarea>
+      </label>
+      <div id="edit-visits" class="cat-chips visit-chips"></div>
+      <label class="field">
         <span data-i18n="date">Datum</span>
         <input id="edit-date" type="date">
       </label>
-      <label class="field">
-        <span data-i18n="notes">Poznámky</span>
-        <textarea id="edit-notes" rows="4"></textarea>
+      <div class="field">
+        <span data-i18n="trip">Výlet</span>
+        <select id="edit-trip" data-i18n-title="trip" aria-label="Výlet"></select>
+        <input id="edit-trip-new" class="hidden" type="text" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
+      </div>
+      <label id="edit-visit-note-field" class="field hidden">
+        <span data-i18n="visit_note">Poznámka k návštěvě</span>
+        <textarea id="edit-visit-note" rows="2"></textarea>
       </label>
       <div class="field">
         <span data-i18n="photos">Fotky</span>
         <div id="edit-photos" class="photo-grid"></div>
+        <small id="edit-cover-hint" class="muted hidden" data-i18n="cover_hint">Fotka s hvězdičkou se ukazuje na mapě a v seznamu.</small>
         <p id="edit-gps-warn" class="warn hidden"></p>
         <label class="btn-secondary">
           <span data-i18n="add_photos">Přidat fotky</span>
           <input id="edit-photo-input" type="file" accept="image/*" multiple hidden>
         </label>
       </div>
+      <button id="btn-visit-remove" type="button" class="btn-secondary hidden" data-i18n="visit_remove">Odebrat tuto návštěvu</button>
       <button id="btn-edit-save" class="btn-primary" data-i18n="save">Uložit</button>
       <button id="btn-edit-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
       <button id="btn-edit-delete" class="btn-danger" data-i18n="delete_place">Smazat místo</button>
@@ -272,7 +338,13 @@
         <button data-filter="all" data-i18n="filter_all">Vše</button>
         <button data-filter="visited" data-i18n="status_visited">Navštíveno</button>
         <button data-filter="wish" data-i18n="filter_wish">Chci jet</button>
+        <button data-filter="trips" data-i18n="trips">Výlety</button>
       </div>
+      <div id="list-filters">
+        <select id="list-year" data-i18n-title="year_filter" aria-label="Rok"></select>
+        <select id="list-region" data-i18n-title="region_filter" aria-label="Kraj"></select>
+      </div>
+      <button id="btn-trip-new" class="btn-secondary hidden" data-i18n="trip_new_btn">+ Nový výlet</button>
       <p id="list-filter-note" class="hidden"><span></span> <button type="button" class="btn-mini" data-i18n="filter_edit">Upravit filtr</button></p>
     </div>
     <ul id="list-ul"></ul>

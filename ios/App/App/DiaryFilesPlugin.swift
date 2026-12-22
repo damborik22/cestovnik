@@ -36,6 +36,9 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             .init(name: "writeDiary", returnType: CAPPluginReturnPromise),
             .init(name: "readDiary", returnType: CAPPluginReturnPromise),
             .init(name: "pickPhotos", returnType: CAPPluginReturnCallback),
+            .init(name: "sharedIds", returnType: CAPPluginReturnPromise),
+            .init(name: "takeShared", returnType: CAPPluginReturnCallback),
+            .init(name: "removeShared", returnType: CAPPluginReturnPromise),
             .init(name: "share", returnType: CAPPluginReturnPromise),
             .init(name: "mapSize", returnType: CAPPluginReturnPromise),
             .init(name: "mapAppend", returnType: CAPPluginReturnPromise),
@@ -46,6 +49,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         ]
         #if DEBUG
         methods.append(.init(name: "testImport", returnType: CAPPluginReturnPromise))
+        methods.append(.init(name: "testShare", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testReport", returnType: CAPPluginReturnPromise))
         #endif
         return methods
@@ -464,7 +468,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let rest = results.dropFirst()
         let provider = result.itemProvider
-        guard let type = Self.stillImageType(provider.registeredTypeIdentifiers) else {
+        guard let type = StillImage.type(among: provider.registeredTypeIdentifiers) else {
             importNext(rest, total: total, failed: failed + 1, call: call)
             return
         }
@@ -490,19 +494,6 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
                 self.importNext(rest, total: total, failed: failures, call: call)
             }
         }
-    }
-
-    /// Formats a web view can show, preferred when a photo comes in several.
-    /// Anything else (RAW, TIFF) is kept as it is, with a preview.
-    private static let shownTypes: [UTType] = {
-        let common: [UTType] = [.jpeg, .png, .webP, .gif]
-        if #available(iOS 17, *) { return common + [.heic, .heif] }
-        return common // iOS 16 web views can't show HEIC
-    }()
-
-    static func stillImageType(_ identifiers: [String]) -> UTType? {
-        let types = identifiers.compactMap { UTType($0) }
-        return types.first { shownTypes.contains($0) } ?? types.first { $0.conforms(to: .image) }
     }
 
     /// Copies the image into staging byte for byte and reads its details.
@@ -562,6 +553,56 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         return out
     }
 
+    // MARK: - Photos from the share menu
+
+    /// Photos waiting from the share extension. `available` is false when the
+    /// app was signed without the app group and can't see them.
+    @objc func sharedIds(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            ["available": SharedInbox.folder != nil, "ids": SharedInbox.ids()]
+        }
+    }
+
+    /// Imports the waiting photos like picked ones: once per photo, then
+    /// `done`. They stay in the inbox until removeShared, so an app closed
+    /// before saving still offers them next time.
+    @objc func takeShared(_ call: CAPPluginCall) {
+        call.keepAlive = true
+        io.async {
+            let ids = SharedInbox.ids()
+            var failed = 0
+            for (index, id) in ids.enumerated() {
+                autoreleasepool {
+                    do {
+                        guard let url = SharedInbox.file(id), let type = UTType(filenameExtension: url.pathExtension) else {
+                            throw FileError("photo not available")
+                        }
+                        var photo = try self.importImage(at: url, type: type, suggestedName: url.lastPathComponent)
+                        photo["shared"] = id
+                        photo["index"] = index + 1
+                        photo["total"] = ids.count
+                        call.resolve(photo)
+                    } catch {
+                        CAPLog.print("DiaryFiles: shared photo failed", error)
+                        failed += 1
+                        // unreadable: don't offer it for ever (a full phone is
+                        // another matter, that one stays)
+                        if error is FileError { SharedInbox.remove(id) }
+                    }
+                }
+            }
+            self.finishPicking(call, failed: failed)
+        }
+    }
+
+    @objc func removeShared(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            guard let id = call.getString("id") else { throw FileError("bad id") }
+            SharedInbox.remove(id)
+            return [:]
+        }
+    }
+
     // MARK: - Self-test (debug builds only, see ios/ci/selftest.js)
 
     #if DEBUG
@@ -570,6 +611,16 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             let url = try self.stagedURL(call)
             guard let type = UTType(filenameExtension: url.pathExtension) else { throw FileError("unknown type") }
             return try self.importImage(at: url, type: type, suggestedName: "IMG_0001")
+        }
+    }
+
+    /// Puts a staged file in the inbox the way the share extension does.
+    @objc func testShare(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.stagedURL(call)
+            guard let type = UTType(filenameExtension: url.pathExtension) else { throw FileError("unknown type") }
+            try SharedInbox.add(url, type: type, name: "IMG_0002")
+            return [:]
         }
     }
 

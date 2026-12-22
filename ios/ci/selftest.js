@@ -64,6 +64,28 @@
     }
     if (samples.length < 2) await say('note HEIC sample missing, skipped');
 
+    // photos from the share menu wait in the inbox until saved or refused
+    const sending = [...samples, samples[0]];
+    for (const [b64, ext] of sending) {
+      await native.append({ file: `shared.${ext}`, data: b64, offset: 0 });
+      await native.testShare({ file: `shared.${ext}` });
+      await native.discard({ file: `shared.${ext}` });
+    }
+    await check((await files.sharedIds()).length === sending.length, 'shared photos are waiting');
+    const sent = await files.takeShared();
+    await check(sent.failed === 0 && sent.photos.length === sending.length, 'shared photos taken over');
+    await sent.photos.at(-1).release();
+    await check((await files.sharedIds()).length === sending.length, 'an unsaved shared photo keeps waiting');
+    const first = await photos.importPhoto(sent.photos[0]);
+    await check(first.meta.takenAt === '2024-07-14T15:32:10' && /^IMG_0002\./.test(first.meta.name), 'shared photo has its date and name');
+    const kept = await store.addPhoto({ ...first.meta, placeId: place.id }, first.file);
+    await new Promise((r) => setTimeout(r, 200));
+    await check((await files.sharedIds()).length === sending.length - 1, 'a saved shared photo leaves the inbox');
+    await check(same(await (await store.getOriginal(kept.id)).arrayBuffer(), bytes(samples[0][0])), 'shared original untouched');
+    for (const p of (await files.takeShared()).photos) p.discard();
+    await new Promise((r) => setTimeout(r, 200));
+    await check((await files.sharedIds()).length === 0, 'a refused shared photo is gone');
+
     // an original from an older version moves out of the database
     const old = await store.addPhoto({ placeId: place.id, name: 'old.jpg', type: 'image/jpeg', size: big.length, thumb: null }, big.buffer);
     const oldFile = files.photoFile(old.id, 'image/jpeg');

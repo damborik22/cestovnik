@@ -2,9 +2,10 @@
 // Swapping to local + cloud sync later should only touch this file.
 //
 // places:     { id, name, lat, lon, status: 'visited'|'wish', date, notes,
+//               visits: [{ id, date, trip, note }] (see visits.js; date = the latest),
 //               municipality, region, country, countryCode, coverPhotoId,
 //               createdAt, updatedAt, deletedAt }
-// photos:     { id, placeId, thumbData (small JPEG as ArrayBuffer or null), name, type, size,
+// photos:     { id, placeId, visitId (or null: sorted by date), thumbData (small JPEG as ArrayBuffer or null), name, type, size,
 //               width, height, takenAt, lat, lon, createdAt, updatedAt, deletedAt }
 // photoData:  { id, data (ArrayBuffer of the ORIGINAL file, untouched), type }
 //             in the installed app instead { id, file, size, type }: the
