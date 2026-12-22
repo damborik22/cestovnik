@@ -122,6 +122,8 @@
     await check(await offline.moveMapToFile(), 'offline map moved to a file');
     await check(offline.localMeta().inFile && await files.mapSize() === map.length, 'map file is complete');
     await check(same(await files.mapRead(1999990, 70000), map.slice(1999990, 2069990)), 'map range is right');
+    await files.mapTruncate(chunkSize);
+    await check(await files.mapSize() === chunkSize, 'cut-off piece dropped');
     await offline.deleteOfflineMap();
     await check(await files.mapSize() === 0, 'map deleted');
 

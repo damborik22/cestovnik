@@ -13,6 +13,7 @@ export const hasFiles = !!native;
 const PIECE = 1.5 * 1024 * 1024; // bytes per call when data has to cross over
 const TYPES = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/webp': 'webp', 'image/gif': 'gif',
+  'image/tiff': 'tiff', 'image/x-adobe-dng': 'dng',
 };
 
 function base64(blob) {
@@ -146,6 +147,7 @@ export async function shareStaged(file) {
 /* ---------------- offline map ---------------- */
 
 export const mapSize = () => native.mapSize().then((r) => r.size);
+export const mapTruncate = (size) => native.mapTruncate({ size });
 export const mapDelete = () => native.mapDelete();
 export const mapFetch = (url, offset, size) => native.mapFetch({ url, offset, size });
 export const mapRead = (offset, length) => native.mapRead({ offset, length }).then((r) => fromBase64(r.data).buffer);

@@ -143,6 +143,7 @@ async function buildPart(i) {
   job.file = await job.plan.build(i, (n, total) => {
     backupUi({ status: t('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
   });
+  if (backupJob !== job) { dropPart(job.file); return; } // closed meanwhile
   job.index = i;
   job.saved = false;
   backupUi({

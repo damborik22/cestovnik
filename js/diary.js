@@ -160,7 +160,13 @@ async function showViewerPhoto() {
   const blob = await store.getOriginal(ph.id);
   if (!blob || idx !== viewerIndex || $('#viewer').classList.contains('hidden')) return;
   viewerUrl = URL.createObjectURL(blob);
-  $('#viewer-img').src = viewerUrl;
+  const url = viewerUrl;
+  const full = new Image();
+  full.src = url;
+  // some formats (RAW, or HEIC outside Apple devices) can't be shown: the
+  // preview stays
+  full.decode().then(() => { if (viewerUrl === url) $('#viewer-img').src = url; })
+    .catch(() => { if (viewerUrl === url) console.warn('original cannot be shown', ph.name, blob.type); });
   $('#viewer-count').textContent = `${viewerIndex + 1} / ${viewerPhotos.length}`;
   $('#viewer-date').textContent = ph.takenAt ? fmtDate(ph.takenAt) : '';
 }
@@ -804,6 +810,8 @@ export async function checkPhotos(onProgress) {
   for (const h of health) {
     onProgress?.(++n, health.length);
     if (!h.originalOk) { r.noOriginal.push(h.name || h.id); continue; }
+    // a format the app can't draw (RAW): its preview came from the phone
+    if (h.hasThumb && !/jpe?g|png|webp|gif|hei[cf]/.test(h.type || 'jpeg')) { r.ok++; continue; }
     try {
       const blob = await store.getOriginal(h.id);
       const { thumb } = await makeThumb(blob);

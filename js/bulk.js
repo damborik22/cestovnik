@@ -224,7 +224,7 @@ async function runImport() {
           if (ph.saved) continue;
           if (cancelled) break;
           try {
-            const rec = await importPhoto(ph.file);
+            const rec = ph.rec ??= await importPhoto(ph.file); // a retry keeps the same id
             // one original in memory at a time
             await store.addPhoto({ ...rec.meta, placeId: saved.id }, await originalSource(ph.file));
             ph.saved = true;

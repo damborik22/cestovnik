@@ -41,6 +41,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             .init(name: "mapAppend", returnType: CAPPluginReturnPromise),
             .init(name: "mapFetch", returnType: CAPPluginReturnPromise),
             .init(name: "mapRead", returnType: CAPPluginReturnPromise),
+            .init(name: "mapTruncate", returnType: CAPPluginReturnPromise),
             .init(name: "mapDelete", returnType: CAPPluginReturnPromise)
         ]
         #if DEBUG
@@ -402,6 +403,17 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Cuts off a piece that was only partly written.
+    @objc func mapTruncate(_ call: CAPPluginCall) {
+        run(call, on: mapIO) {
+            guard let size = call.getInt("size"), size >= 0, size <= (self.size(self.mapFile) ?? 0) else { throw FileError("bad size") }
+            let handle = try FileHandle(forWritingTo: self.mapFile)
+            defer { try? handle.close() }
+            try handle.truncate(atOffset: UInt64(size))
+            return ["size": size]
+        }
+    }
+
     @objc func mapDelete(_ call: CAPPluginCall) {
         run(call, on: mapIO) {
             if self.fm.fileExists(atPath: self.mapFile.path) { try self.fm.removeItem(at: self.mapFile) }
@@ -419,6 +431,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             guard self.pickCall == nil, let host = self.bridge?.viewController, host.presentedViewController == nil else {
                 call.keepAlive = false
                 call.reject("busy")
+                self.bridge?.releaseCall(call)
                 return
             }
             var config = PHPickerConfiguration()
@@ -440,6 +453,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     private func finishPicking(_ call: CAPPluginCall, failed: Int) {
         call.keepAlive = false
         call.resolve(["done": true, "failed": failed])
+        bridge?.releaseCall(call)
     }
 
     /// One photo at a time, so memory use stays flat however many were picked.
@@ -478,8 +492,13 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Formats a web view can show; anything else (RAW, TIFF) is converted.
-    private static let shownTypes: [UTType] = [.heic, .heif, .jpeg, .png, .webP, .gif]
+    /// Formats a web view can show, preferred when a photo comes in several.
+    /// Anything else (RAW, TIFF) is kept as it is, with a preview.
+    private static let shownTypes: [UTType] = {
+        let common: [UTType] = [.jpeg, .png, .webP, .gif]
+        if #available(iOS 17, *) { return common + [.heic, .heif] }
+        return common // iOS 16 web views can't show HEIC
+    }()
 
     static func stillImageType(_ identifiers: [String]) -> UTType? {
         let types = identifiers.compactMap { UTType($0) }
@@ -489,24 +508,11 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     /// Copies the image into staging byte for byte and reads its details.
     private func importImage(at url: URL, type: UTType, suggestedName: String?) throws -> [String: Any] {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw FileError("not an image") }
-        let keep = Self.shownTypes.contains(type)
-        let kind = keep ? type : UTType.jpeg
-        let ext = kind == .jpeg ? "jpg" : (kind.preferredFilenameExtension ?? "bin")
+        let ext = type == .jpeg ? "jpg" : (type.preferredFilenameExtension?.lowercased() ?? "bin")
         let file = "\(UUID().uuidString.lowercased()).\(ext)"
         let target = staging.appendingPathComponent(file)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        if keep {
-            try fm.copyItem(at: url, to: target)
-        } else {
-            guard let output = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-                throw FileError("cannot convert image")
-            }
-            CGImageDestinationAddImageFromSource(output, source, 0, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
-            guard CGImageDestinationFinalize(output) else {
-                try? fm.removeItem(at: target)
-                throw FileError("cannot convert image")
-            }
-        }
+        try fm.copyItem(at: url, to: target)
         guard let bytes = size(target), bytes > 0 else {
             try? fm.removeItem(at: target)
             throw FileError("photo is empty")
@@ -515,7 +521,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         var out = Self.details(of: source)
         out["file"] = file
         out["name"] = "\(base).\(ext)"
-        out["type"] = kind.preferredMIMEType ?? "image/jpeg"
+        out["type"] = type.preferredMIMEType ?? "application/octet-stream"
         out["size"] = bytes
         return out
     }

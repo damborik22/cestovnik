@@ -195,12 +195,10 @@ const pieceUrl = (meta, i) => siteUrl(meta.file.replace('{n}', String(i).padStar
 
 // Each piece goes straight from the network to the end of the file.
 async function downloadToFile(meta, onProgress) {
-  let n = await pieces(meta);
+  const n = await pieces(meta);
   const size = await files.mapSize();
-  if (n < meta.chunks && size !== n * meta.chunkSize) { // a piece was cut off while being written
-    await files.mapDelete();
-    n = 0;
-  }
+  // a piece was cut off while being written: drop just that one
+  if (n < meta.chunks && size !== n * meta.chunkSize) await files.mapTruncate(n * meta.chunkSize);
   for (let i = n; i < meta.chunks; i++) {
     if (dl.cancel) return 'paused';
     await files.mapFetch(pieceUrl(meta, i), i * meta.chunkSize, pieceSize(meta, i));

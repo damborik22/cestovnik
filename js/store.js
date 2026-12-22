@@ -211,7 +211,8 @@ async function moveOne(id) {
     await done(tx);
     return result;
   });
-  if (state === 'gone') await files.removePhotoFile(file);
+  // deleted meanwhile, and not put back by a restore either
+  if (state === 'gone' && !(await getPhotoData(id))) await files.removePhotoFile(file);
   return state === 'moved';
 }
 
@@ -550,6 +551,7 @@ export async function photoHealth() {
     out.push({
       id: p.id,
       name: p.name,
+      type: p.type,
       placeId: p.placeId,
       hasThumb: !!p.thumb,
       originalOk: bytes > 0 && (!p.size || bytes === p.size),
