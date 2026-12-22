@@ -8,16 +8,16 @@ export const CZ_REGIONS = [
   { key: 'praha', cs: 'Praha', en: 'Prague', stems: ['praha', 'prague'] },
   { key: 'stc', cs: 'Středočeský', en: 'Central Bohemian', stems: ['středočes', 'central boh'] },
   { key: 'jhc', cs: 'Jihočeský', en: 'South Bohemian', stems: ['jihočes', 'south boh'] },
-  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeňsk', 'plzen'] },
-  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovarsk'] },
-  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky'] },
-  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['libereck'] },
-  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'kralovehrad'] },
-  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubick'] },
+  { key: 'plk', cs: 'Plzeňský', en: 'Plzeň', stems: ['plzeň', 'plzen', 'pilsen'] },
+  { key: 'kvk', cs: 'Karlovarský', en: 'Karlovy Vary', stems: ['karlovarsk', 'karlovy vary'] },
+  { key: 'ulk', cs: 'Ústecký', en: 'Ústí nad Labem', stems: ['ústeck', 'ustecky', 'ústí nad labem'] },
+  { key: 'lbk', cs: 'Liberecký', en: 'Liberec', stems: ['liberec'] },
+  { key: 'hkk', cs: 'Královéhradecký', en: 'Hradec Králové', stems: ['královéhrad', 'kralovehrad', 'hradec král'] },
+  { key: 'pak', cs: 'Pardubický', en: 'Pardubice', stems: ['pardubic'] },
   { key: 'vys', cs: 'Vysočina', en: 'Vysočina', stems: ['vysočin', 'vysocin'] },
   { key: 'jhm', cs: 'Jihomoravský', en: 'South Moravian', stems: ['jihomorav', 'south morav'] },
-  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouck'] },
-  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlínsk', 'zlinsk'] },
+  { key: 'olk', cs: 'Olomoucký', en: 'Olomouc', stems: ['olomouc'] },
+  { key: 'zlk', cs: 'Zlínský', en: 'Zlín', stems: ['zlín', 'zlinsk'] },
   { key: 'msk', cs: 'Moravskoslezský', en: 'Moravian-Silesian', stems: ['moravskoslez', 'moravian-sil', 'moravian sil'] },
 ];
 
@@ -54,7 +54,7 @@ function regionFromName(name) {
 }
 
 export function czRegionOf(place) {
-  if (place.countryCode && place.countryCode !== 'CZ') return null;
+  if (place.countryCode && place.countryCode.toUpperCase() !== 'CZ') return null;
   for (const name of [place.region, place.district, ...(place.regions || [])]) {
     const r = regionFromName(name);
     if (r) return r;
