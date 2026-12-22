@@ -14,7 +14,7 @@ function stays(place, photos) {
 // A visit covers its date and the days in a row on which photos were taken, so
 // a longer stay is one visit, while an odd photo from another year is not.
 function days(s) {
-  const taken = s.photos.map((ph) => ph.takenAt).filter(Boolean);
+  const taken = [...new Set(s.photos.map((ph) => ph.takenAt?.slice(0, 10)).filter(Boolean))];
   if (!s.visit.date) return taken;
   const covered = [s.visit.date];
   for (let more = true; more;) {
@@ -25,8 +25,9 @@ function days(s) {
   return covered;
 }
 function gap(a, b) {
-  if (!days(a).length && !days(b).length) return 0;
-  return Math.min(Infinity, ...days(a).flatMap((x) => days(b).map((y) => daysApart(x, y))));
+  const [da, db] = [days(a), days(b)];
+  if (!da.length && !db.length) return 0;
+  return da.reduce((min, x) => db.reduce((m, y) => Math.min(m, daysApart(x, y)), min), Infinity);
 }
 
 const together = (...texts) => [...new Set(texts.map((x) => (x || '').trim()).filter(Boolean))].join('\n\n');
