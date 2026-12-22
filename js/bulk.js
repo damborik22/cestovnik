@@ -23,6 +23,7 @@ let cancelled = false;
 let seq = 0;
 let thumbUrls = [];
 let picked = [];     // everything chosen for this import
+const failed = new Set(); // of those, not saved because of an error
 
 export function metres(a, b) {
   const R = 6371000;
@@ -233,6 +234,7 @@ async function runImport() {
             if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''))) throw e;
             console.warn('bulk photo failed', e);
             failedPhotos++;
+            failed.add(ph.file);
           }
           step();
         }
@@ -277,7 +279,8 @@ function close(imported = false) {
 // The app's copies of photos that were not imported (saved ones have moved).
 // After a cancel, photos from the share menu keep waiting.
 function dropPicked(cancelled = true) {
-  picked.forEach((f) => (cancelled ? f.release?.() : f.discard?.()));
+  picked.forEach((f) => (cancelled || failed.has(f) ? f.release?.() : f.discard?.()));
+  failed.clear();
   picked = [];
 }
 

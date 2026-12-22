@@ -21,9 +21,10 @@ name: iOS app
 # - The API key needs the Admin role (Apple's cloud signing creates the
 #   distribution certificate), and the app record for
 #   com.cestovnik.app must exist in App Store Connect.
-# - Sharing from Photos needs the App Group group.com.cestovnik.app, switched on
-#   for both App IDs, com.cestovnik.app and com.cestovnik.app.share
-#   (developer.apple.com > Certificates, Identifiers & Profiles).
+# - Sharing from Photos needs, at developer.apple.com > Certificates,
+#   Identifiers & Profiles: the App Group group.com.cestovnik.app, an App ID
+#   com.cestovnik.app.share, and App Groups switched on with that group for
+#   both App IDs (com.cestovnik.app and com.cestovnik.app.share).
 
 on:
   push:
@@ -193,14 +194,26 @@ jobs:
         run: |
           set -o pipefail
           plutil -replace teamID -string "$TEAM_ID" ios/ci/ExportOptions.plist
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist ios/ci/ExportOptions.plist \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -60
+          export_app() { # options file, output folder
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              -exportOptionsPlist "$1" -exportPath "$2" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tail -60
+          }
+          # sign to a file first and look inside: an upload can't be checked,
+          # and without the app group the share menu would silently not work
+          cp ios/ci/ExportOptions.plist "$RUNNER_TEMP/check.plist"
+          plutil -replace destination -string export "$RUNNER_TEMP/check.plist"
+          export_app "$RUNNER_TEMP/check.plist" "$RUNNER_TEMP/check"
+          unzip -q "$RUNNER_TEMP"/check/*.ipa -d "$RUNNER_TEMP/ipa"
+          for part in "$RUNNER_TEMP/ipa/Payload/App.app" "$RUNNER_TEMP/ipa/Payload/App.app/PlugIns/Share.appex"; do
+            codesign -d --entitlements - --xml "$part" 2>/dev/null | grep 'group.com.cestovnik.app' >/dev/null \
+              || { echo "::error::$(basename "$part") was signed without the App Group. Check it is switched on for its App ID."; exit 1; }
+          done
+          export_app ios/ci/ExportOptions.plist "$RUNNER_TEMP/export"
 
       - name: Remove the key
         if: always()

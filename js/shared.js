@@ -3,7 +3,7 @@
 // a new place, several places, or an addition to an existing one.
 import { t } from './i18n.js';
 import * as store from './store.js';
-import { sharedCount, takeShared } from './files.js';
+import { sharedIds, takeShared } from './files.js';
 import { readPhotoInfo } from './photos.js';
 import { addFromPhotos, addPhotosToPlace } from './diary.js';
 import { startBulk, groupPhotos, metres } from './bulk.js';
@@ -15,7 +15,7 @@ let banner;
 let photos = [];
 let urls = [];
 let busy = false;
-let postponed = 0; // this many were put off: ask again when more arrive
+let asked = new Set(); // already offered: ask again only when another arrives
 
 // Something else is open: never interrupt it.
 const occupied = () => !!document.querySelector('.sheet:not(.hidden), #viewer:not(.hidden)')
@@ -25,17 +25,20 @@ async function check() {
   if (busy || document.visibilityState !== 'visible' || occupied()) return;
   busy = true;
   try {
-    const n = await sharedCount();
-    if (n <= postponed) { postponed = n; return; }
+    const ids = await sharedIds();
+    if (ids.every((id) => asked.has(id))) return;
     const r = await takeShared((i, total) => banner(t('picking_photos', i, total)));
     banner(r.failed ? t('pick_failed', r.failed) : null, r.failed ? 6000 : 0);
-    if (!r.photos.length) return;
     if (occupied()) { r.photos.forEach((p) => p.release()); return; } // opened meanwhile
+    asked = new Set(ids);
+    if (!r.photos.length) return;
     photos = r.photos;
     await show();
   } catch (e) {
     console.error('shared photos', e);
     banner(null);
+    photos.forEach((p) => p.release());
+    photos = [];
   } finally {
     busy = photos.length > 0; // until the user has chosen
   }
@@ -85,7 +88,6 @@ function finish(next) {
   const list = photos;
   photos = [];
   busy = false;
-  postponed = list.length; // a cancelled editor must not ask again at once
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
   $('#sheet-shared').classList.add('hidden');

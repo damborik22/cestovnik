@@ -71,20 +71,20 @@
       await native.testShare({ file: `shared.${ext}` });
       await native.discard({ file: `shared.${ext}` });
     }
-    await check(await files.sharedCount() === sending.length, 'shared photos are waiting');
+    await check((await files.sharedIds()).length === sending.length, 'shared photos are waiting');
     const sent = await files.takeShared();
     await check(sent.failed === 0 && sent.photos.length === sending.length, 'shared photos taken over');
     await sent.photos.at(-1).release();
-    await check(await files.sharedCount() === sending.length, 'an unsaved shared photo keeps waiting');
+    await check((await files.sharedIds()).length === sending.length, 'an unsaved shared photo keeps waiting');
     const first = await photos.importPhoto(sent.photos[0]);
     await check(first.meta.takenAt === '2024-07-14T15:32:10' && /^IMG_0002\./.test(first.meta.name), 'shared photo has its date and name');
     const kept = await store.addPhoto({ ...first.meta, placeId: place.id }, first.file);
     await new Promise((r) => setTimeout(r, 200));
-    await check(await files.sharedCount() === sending.length - 1, 'a saved shared photo leaves the inbox');
+    await check((await files.sharedIds()).length === sending.length - 1, 'a saved shared photo leaves the inbox');
     await check(same(await (await store.getOriginal(kept.id)).arrayBuffer(), bytes(samples[0][0])), 'shared original untouched');
     for (const p of (await files.takeShared()).photos) p.discard();
     await new Promise((r) => setTimeout(r, 200));
-    await check(await files.sharedCount() === 0, 'a refused shared photo is gone');
+    await check((await files.sharedIds()).length === 0, 'a refused shared photo is gone');
 
     // an original from an older version moves out of the database
     const old = await store.addPhoto({ placeId: place.id, name: 'old.jpg', type: 'image/jpeg', size: big.length, thumb: null }, big.buffer);

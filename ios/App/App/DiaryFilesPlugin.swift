@@ -36,7 +36,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             .init(name: "writeDiary", returnType: CAPPluginReturnPromise),
             .init(name: "readDiary", returnType: CAPPluginReturnPromise),
             .init(name: "pickPhotos", returnType: CAPPluginReturnCallback),
-            .init(name: "sharedCount", returnType: CAPPluginReturnPromise),
+            .init(name: "sharedIds", returnType: CAPPluginReturnPromise),
             .init(name: "takeShared", returnType: CAPPluginReturnCallback),
             .init(name: "removeShared", returnType: CAPPluginReturnPromise),
             .init(name: "share", returnType: CAPPluginReturnPromise),
@@ -555,11 +555,11 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Photos from the share menu
 
-    /// Photos waiting from the share extension; -1 when the app was signed
-    /// without the app group and can't see them.
-    @objc func sharedCount(_ call: CAPPluginCall) {
+    /// Photos waiting from the share extension. `available` is false when the
+    /// app was signed without the app group and can't see them.
+    @objc func sharedIds(_ call: CAPPluginCall) {
         run(call, on: io) {
-            ["count": SharedInbox.folder == nil ? -1 : SharedInbox.ids().count]
+            ["available": SharedInbox.folder != nil, "ids": SharedInbox.ids()]
         }
     }
 

@@ -14,7 +14,7 @@ codesign --force --sign - --entitlements "$here/App/Share/Share.entitlements" "$
 codesign --force --sign - --entitlements "$here/App/App/App.entitlements" "$app"
 
 for part in "$app/PlugIns/Share.appex" "$app"; do
-  codesign -d --entitlements - --xml "$part" 2>/dev/null | grep -q 'group.com.cestovnik.app' \
+  codesign -d --entitlements - --xml "$part" 2>/dev/null | grep 'group.com.cestovnik.app' >/dev/null \
     || { echo "::error::$part has no app group entitlement"; exit 1; }
 done
 codesign --verify --deep --strict "$app"

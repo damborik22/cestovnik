@@ -279,7 +279,7 @@ function openEditor(place, photos = [], staged = []) {
 // more. After a cancel, photos from the share menu keep waiting.
 function dropUnsaved(cancelled = false) {
   draftPhotos.filter((ph) => ph.isNew)
-    .forEach((ph) => (cancelled && !ph.removed ? ph.file.release?.() : ph.file.discard?.()));
+    .forEach((ph) => (cancelled ? ph.file.release?.() : ph.file.discard?.()));
 }
 
 // Shared by both "add photos" buttons.
@@ -350,7 +350,7 @@ async function deleteDraft() {
   if (!window.confirm(t('confirm_delete', draft.name || t('unnamed')))) return;
   try {
     await store.deletePlace(draft.id);
-    dropUnsaved();
+    dropUnsaved(true);
     closeSheet('#sheet-edit');
     await refresh();
   } catch (e) {
@@ -483,7 +483,7 @@ function endPickMode() {
 // Opens the editor of an existing place with these photos added.
 export async function addPhotosToPlace(id, files) {
   const place = await store.getPlace(id);
-  if (!place) return;
+  if (!place) { files.forEach((f) => f.release?.()); return; }
   const [photos, recs] = [await store.photosFor(id), await addFilesToDraft(files)];
   openEditor(place, photos, recs);
 }

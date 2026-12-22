@@ -12,6 +12,7 @@ final class ShareViewController: UIViewController {
     private let spinner = UIActivityIndicatorView(style: .large)
     private let titleLabel = UILabel()
     private let textLabel = UILabel()
+    private var closed = false
     private let button = UIButton(type: .system)
 
     private func text(_ cs: String, _ en: String) -> String { czech ? cs : en }
@@ -32,14 +33,8 @@ final class ShareViewController: UIViewController {
             label.textAlignment = .center
             label.adjustsFontForContentSizeCategory = true
         }
-        var style = UIButton.Configuration.filled()
-        style.title = text("Hotovo", "Done")
-        style.buttonSize = .large
-        button.configuration = style
-        button.isHidden = true
-        button.addAction(UIAction { [weak self] _ in
-            self?.extensionContext?.completeRequest(returningItems: nil)
-        }, for: .touchUpInside)
+        setButton(text("Zrušit", "Cancel"), .gray())
+        button.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [icon, spinner, titleLabel, textLabel, button])
         stack.axis = .vertical
@@ -55,7 +50,26 @@ final class ShareViewController: UIViewController {
         start()
     }
 
+    private func setButton(_ title: String, _ style: UIButton.Configuration) {
+        var style = style
+        style.title = title
+        style.buttonSize = .large
+        button.configuration = style
+    }
+
+    /// Done, or cancelled half way: photos already copied stay in the inbox.
+    private func close() {
+        closed = true
+        extensionContext?.completeRequest(returningItems: nil)
+    }
+
     private func start() {
+        guard SharedInbox.folder != nil else { // signed without the app group
+            finish(saved: 0, total: 0)
+            textLabel.text = text("V této verzi sdílení nefunguje. Přidej fotky přímo v Cestovníku.",
+                                  "Sharing doesn't work in this version. Add the photos in Cestovník itself.")
+            return
+        }
         spinner.startAnimating()
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let photos = items.flatMap { $0.attachments ?? [] }.compactMap { provider in
@@ -66,6 +80,7 @@ final class ShareViewController: UIViewController {
     }
 
     private func save(_ photos: ArraySlice<(NSItemProvider, UTType)>, total: Int, saved: Int) {
+        if closed { return }
         guard let (provider, type) = photos.first else {
             finish(saved: saved, total: total)
             return
@@ -86,7 +101,7 @@ final class ShareViewController: UIViewController {
     private func finish(saved: Int, total: Int) {
         spinner.stopAnimating()
         isModalInPresentation = false
-        button.isHidden = false
+        setButton(text("Hotovo", "Done"), .filled())
         icon.isHidden = false
         let allSaved = saved > 0 && saved == total
         icon.image = UIImage(systemName: allSaved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")

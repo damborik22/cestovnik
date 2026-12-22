@@ -638,3 +638,6 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* photos from the share menu */
+#shared-existing { margin-top: 18px; }

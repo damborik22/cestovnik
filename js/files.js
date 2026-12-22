@@ -133,12 +133,16 @@ export class PickedPhoto {
 // Opens the photo picker. Resolves to { photos, failed } once all are copied.
 export const pickPhotos = (onProgress) => collect('pickPhotos', onProgress);
 
-// Photos sent from the share menu of another app: how many wait, and all of
-// them as PickedPhotos (same result as pickPhotos).
-export async function sharedCount() {
-  const { count } = await native.sharedCount();
-  if (count < 0) console.warn('share menu: the app group is missing in this build');
-  return Math.max(0, count);
+// Photos sent from the share menu of another app: ids of those waiting, and
+// all of them as PickedPhotos (same result as pickPhotos).
+let warned = false;
+export async function sharedIds() {
+  const { available, ids } = await native.sharedIds();
+  if (!available && !warned) {
+    warned = true; // shows up in Settings > Diagnostics
+    console.warn('share menu: the app group is missing in this build');
+  }
+  return ids || [];
 }
 export const takeShared = (onProgress) => collect('takeShared', onProgress);
 
