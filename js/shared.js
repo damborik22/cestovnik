@@ -15,7 +15,7 @@ let banner;
 let photos = [];
 let urls = [];
 let busy = false;
-let asked = new Set(); // already offered: ask again only when another arrives
+let asked = new Set(); // already offered: ask again when another arrives or the app is reopened
 
 // Something else is open: never interrupt it.
 const occupied = () => !!document.querySelector('.sheet:not(.hidden), #viewer:not(.hidden)')
@@ -30,7 +30,7 @@ async function check() {
     const r = await takeShared((i, total) => banner(t('picking_photos', i, total)));
     banner(r.failed ? t('pick_failed', r.failed) : null, r.failed ? 6000 : 0);
     if (occupied()) { r.photos.forEach((p) => p.release()); return; } // opened meanwhile
-    asked = new Set(ids);
+    asked = new Set([...ids, ...r.photos.map((p) => p.shared)]);
     if (!r.photos.length) return;
     photos = r.photos;
     await show();
@@ -104,7 +104,9 @@ export function initShared(theBanner) {
   });
   $('#btn-shared-later').addEventListener('click', () => finish((list) => list.forEach((p) => p.release())));
   $('#btn-shared-discard').addEventListener('click', () => finish((list) => list.forEach((p) => p.discard())));
-  document.addEventListener('visibilitychange', check);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') asked.clear(); else check();
+  });
   setInterval(check, 5000); // also once another sheet has been closed
   check();
 }

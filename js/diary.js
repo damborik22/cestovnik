@@ -212,7 +212,8 @@ let saving = false;
 function coverId() {
   const kept = draftPhotos.filter((ph) => !ph.removed);
   if (kept.some((ph) => ph.id === draft.coverPhotoId)) return draft.coverPhotoId;
-  return [...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'))[0]?.id || null;
+  const early = [...kept].sort((a, b) => (a.takenAt || '~').localeCompare(b.takenAt || '~'));
+  return (early.find((ph) => ph.thumb) || early[0])?.id || null; // same choice as store.photoSummary
 }
 
 function renderDraftPhotos() {

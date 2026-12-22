@@ -229,6 +229,7 @@ async function runImport() {
             // one original in memory at a time
             await store.addPhoto({ ...rec.meta, placeId: saved.id }, await originalSource(ph.file));
             ph.saved = true;
+            failed.delete(ph.file);
             if (!g.cover && rec.meta.thumb) g.cover = rec.meta.id;
           } catch (e) {
             if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''))) throw e;
