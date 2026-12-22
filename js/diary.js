@@ -1,7 +1,7 @@
 // The travel diary: pins, place detail, editor, photo viewer, list and search.
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
-import { importPhoto, makeThumb } from './photos.js';
+import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
@@ -269,6 +269,17 @@ function openEditor(place, photos = [], staged = []) {
   openSheet('#sheet-edit');
 }
 
+// Photos picked but not saved: the app's copies aren't needed any more.
+function dropUnsaved() {
+  draftPhotos.filter((ph) => ph.isNew).forEach((ph) => ph.file.discard?.());
+}
+
+// Shared by both "add photos" buttons.
+const picking = {
+  onProgress: (n, total) => banner(total ? t('picking_photos', n, total) : null),
+  onFailed: (n) => banner(t('pick_failed', n), 6000),
+};
+
 async function addFilesToDraft(files) {
   if (!files.length) return [];
   banner(t('processing_photos', files.length));
@@ -302,14 +313,15 @@ async function saveDraft() {
     draft = saved;
     for (const ph of draftPhotos) {
       if (ph.isNew && !ph.removed) {
-        const data = await ph.file.arrayBuffer(); // one original in memory at a time
-        await store.addPhoto({ ...ph.meta, placeId: saved.id }, data);
+        // one original in memory at a time
+        await store.addPhoto({ ...ph.meta, placeId: saved.id }, await originalSource(ph.file));
         ph.isNew = false;
       } else if (!ph.isNew && ph.removed && !ph.deleted) {
         await store.deletePhoto(ph.id);
         ph.deleted = true;
       }
     }
+    dropUnsaved();
     closeSheet('#sheet-edit');
     if (!inCat({ categories: draftCats })) showCatsOf({ categories: draftCats }); // else the saved place would vanish
     await refresh();
@@ -330,6 +342,7 @@ async function deleteDraft() {
   if (!window.confirm(t('confirm_delete', draft.name || t('unnamed')))) return;
   try {
     await store.deletePlace(draft.id);
+    dropUnsaved();
     closeSheet('#sheet-edit');
     await refresh();
   } catch (e) {
@@ -342,9 +355,7 @@ function initEditor() {
   document.querySelectorAll('#seg-status button').forEach((b) => {
     b.addEventListener('click', () => setStatusSeg(b.dataset.status));
   });
-  $('#edit-photo-input').addEventListener('change', async (e) => {
-    const files = [...e.target.files];
-    e.target.value = '';
+  initPhotoInput($('#edit-photo-input'), { ...picking, onPicked: async (files) => {
     const recs = await addFilesToDraft(files);
     recs.forEach((rec) => draftPhotos.push(stagedEntry(rec)));
     // first photos of a place without a date: use the photo date
@@ -353,10 +364,10 @@ function initEditor() {
       if (d) $('#edit-date').value = d.slice(0, 10);
     }
     renderDraftPhotos();
-  });
+  } });
   $('#btn-edit-save').addEventListener('click', saveDraft);
   $('#btn-edit-delete').addEventListener('click', deleteDraft);
-  $('#btn-edit-cancel').addEventListener('click', () => closeSheet('#sheet-edit'));
+  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(); closeSheet('#sheet-edit'); });
 }
 
 /* ---------------- adding places ---------------- */
@@ -714,11 +725,7 @@ export async function initDiary(theMap, theBanner) {
     const c = map.getCenter();
     newPlaceAt(c.lat, c.lng);
   });
-  $('#pick-photo-input').addEventListener('change', (e) => {
-    const files = [...e.target.files];
-    e.target.value = '';
-    addFromPhotos(files);
-  });
+  initPhotoInput($('#pick-photo-input'), { ...picking, onPicked: addFromPhotos });
 
   $('#btn-list').addEventListener('click', () => toggleList($('#list-panel').classList.contains('hidden')));
   document.querySelectorAll('#seg-filter button').forEach((b) => b.addEventListener('click', () => {

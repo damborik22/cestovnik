@@ -33,17 +33,28 @@ export class ZipWriter {
     this.parts = [];
     this.central = [];
     this.offset = 0;
-    this.size = 0;
     this.pending = 0;
     this.when = dosDateTime(new Date());
   }
 
   // data: Uint8Array or ArrayBuffer
   add(name, data) {
-    if (this.offset > 0xFFFFFFFF - 1024 * 1024 * 1024) throw new Error('zip-too-big');
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    this.parts.push(this.entry(name, bytes.length, crc32(bytes)), bytes);
+    this.pending += bytes.length;
+    // hand finished data to a Blob every ~16 MB, so the JS heap doesn't hold
+    // a whole part twice
+    if (this.pending > 16 * 1024 * 1024) {
+      this.parts = [new Blob(this.parts)];
+      this.pending = 0;
+    }
+  }
+
+  // Registers an entry and returns the bytes that go in front of its data.
+  // Used directly when the data itself is written somewhere else.
+  entry(name, length, crc) {
+    if (this.offset + length > 0xFFFFFFFF - 64 * 1024 * 1024) throw new Error('zip-too-big');
     const nameBytes = enc.encode(name);
-    const crc = crc32(bytes);
     const head = new DataView(new ArrayBuffer(30));
     head.setUint32(0, 0x04034B50, true);
     head.setUint16(4, 20, true);         // version needed
@@ -52,18 +63,10 @@ export class ZipWriter {
     head.setUint16(10, this.when.time, true);
     head.setUint16(12, this.when.date, true);
     head.setUint32(14, crc, true);
-    head.setUint32(18, bytes.length, true);
-    head.setUint32(22, bytes.length, true);
+    head.setUint32(18, length, true);
+    head.setUint32(22, length, true);
     head.setUint16(26, nameBytes.length, true);
     head.setUint16(28, 0, true);
-    this.parts.push(head.buffer, nameBytes, bytes);
-    this.pending += bytes.length;
-    // hand finished data to a Blob every ~16 MB, so the JS heap doesn't hold
-    // a whole part twice
-    if (this.pending > 16 * 1024 * 1024) {
-      this.parts = [new Blob(this.parts)];
-      this.pending = 0;
-    }
 
     const cd = new DataView(new ArrayBuffer(46));
     cd.setUint32(0, 0x02014B50, true);
@@ -74,20 +77,26 @@ export class ZipWriter {
     cd.setUint16(12, this.when.time, true);
     cd.setUint16(14, this.when.date, true);
     cd.setUint32(16, crc, true);
-    cd.setUint32(20, bytes.length, true);
-    cd.setUint32(24, bytes.length, true);
+    cd.setUint32(20, length, true);
+    cd.setUint32(24, length, true);
     cd.setUint16(28, nameBytes.length, true);
     cd.setUint32(42, this.offset, true);
     this.central.push(cd.buffer, nameBytes);
 
-    const n = 30 + nameBytes.length + bytes.length;
-    this.offset += n;
-    this.size += n + 46 + nameBytes.length;
+    this.offset += 30 + nameBytes.length + length;
+    return new Blob([head.buffer, nameBytes]);
   }
 
   addText(name, text) { this.add(name, enc.encode(text)); }
 
   finish(type = 'application/zip') {
+    const blob = new Blob([...this.parts, this.end()], { type });
+    this.parts = [];
+    return blob;
+  }
+
+  // The directory that closes the zip.
+  end() {
     const cdSize = this.central.reduce((s, p) => s + p.byteLength, 0);
     const count = this.central.length / 2;
     if (count > 65535 || this.offset + cdSize > 0xFFFFFFFF) throw new Error('zip-too-big');
@@ -97,8 +106,7 @@ export class ZipWriter {
     end.setUint16(10, count, true);
     end.setUint32(12, cdSize, true);
     end.setUint32(16, this.offset, true);
-    const blob = new Blob([...this.parts, ...this.central, end.buffer], { type });
-    this.parts = [];
+    const blob = new Blob([...this.central, end.buffer]);
     this.central = [];
     return blob;
   }

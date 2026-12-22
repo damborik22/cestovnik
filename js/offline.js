@@ -1,8 +1,12 @@
 // Offline map of Czechia: an OpenStreetMap vector map (Protomaps, PMTiles)
 // published next to the app in 8 MB pieces (offline/cz-000 ...). It is
 // downloaded into its own IndexedDB database, separate from the diary, as
-// ArrayBuffers (iOS Safari can lose Blobs kept in IndexedDB).
+// ArrayBuffers (iOS Safari can lose Blobs kept in IndexedDB). In the installed
+// app the pieces are joined into one file on the phone instead (files.js).
 import { siteUrl } from './native.js';
+import * as files from './files.js';
+
+const { hasFiles } = files;
 
 /* global pmtiles, protomapsL */
 
@@ -87,8 +91,63 @@ export async function remoteMeta() {
 
 export async function status() {
   const meta = localMeta();
-  const have = meta ? (await chunkKeys()).length : 0;
+  const have = meta ? await pieces(meta) : 0;
   return { meta, have, remote: await remoteMeta() };
+}
+
+// How many pieces are on the phone.
+async function pieces(meta) {
+  if (!hasFiles || !meta.inFile) return (await chunkKeys()).length;
+  const size = await files.mapSize();
+  return size >= meta.size ? meta.chunks : Math.floor(size / meta.chunkSize);
+}
+
+const pieceSize = (meta, i) => Math.min(meta.chunkSize, meta.size - i * meta.chunkSize);
+
+async function clearAll() {
+  await clearChunks();
+  if (hasFiles) await files.mapDelete();
+}
+
+/* ---------------- move to a file (installed app) ---------------- */
+
+// Older versions kept the pieces in the database. Copies them into the file
+// and frees them only when the whole map is there. Also notices a file that is
+// gone (the map is not part of the iPhone's backup, so it is missing on a new
+// phone). Returns true when the map layer has to be drawn again.
+export async function moveMapToFile() {
+  const meta = localMeta();
+  if (!hasFiles || !meta || dl.running) return false;
+  if (meta.inFile) {
+    if (!meta.complete || await files.mapSize() === meta.size) return false;
+    await files.mapDelete();
+    setLocalMeta(null);
+    return true;
+  }
+  dl.running = true;
+  dl.cancel = false;
+  try {
+    if (!meta.complete) { // half a download: simply start over
+      await clearAll();
+      setLocalMeta(null);
+      return false;
+    }
+    let size = await files.mapSize();
+    const whole = size === meta.size || size % meta.chunkSize === 0;
+    if (!whole || size > meta.size) { await files.mapDelete(); size = 0; }
+    for (let i = Math.ceil(size / meta.chunkSize); i < meta.chunks; i++) {
+      if (dl.cancel) return false;
+      const data = await getChunk(i);
+      if (data?.byteLength !== pieceSize(meta, i)) throw new Error('offline map piece missing');
+      await files.mapAppend(data, i * meta.chunkSize);
+    }
+    if (await files.mapSize() !== meta.size) throw new Error('offline map is not complete');
+    setLocalMeta({ ...meta, inFile: true });
+    await clearChunks();
+    return true;
+  } finally {
+    dl.running = false;
+  }
 }
 
 /* ---------------- download ---------------- */
@@ -103,24 +162,23 @@ export async function download(onProgress) {
   if (!remote) throw new Error('not-available');
   let meta = localMeta();
   if (!meta || meta.version !== remote.version || meta.size !== remote.size) {
-    await clearChunks(); // new or changed map: start over
-    meta = { ...remote, complete: false };
+    await clearAll(); // new or changed map: start over
+    meta = { ...remote, complete: false, ...(hasFiles ? { inFile: true } : {}) };
     setLocalMeta(meta);
   }
   navigator.storage?.persist?.().catch(() => {});
   dl.running = true;
   dl.cancel = false;
   try {
+    if (meta.inFile) return await downloadToFile(meta, onProgress);
     const have = new Set(await chunkKeys());
     for (let i = 0; i < meta.chunks; i++) {
       if (dl.cancel) return 'paused';
       if (have.has(i)) continue; // resume where it stopped
-      const url = meta.file.replace('{n}', String(i).padStart(3, '0'));
-      const res = await fetch(siteUrl(url), { cache: 'no-store' });
+      const res = await fetch(pieceUrl(meta, i), { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.arrayBuffer();
-      const expected = Math.min(meta.chunkSize, meta.size - i * meta.chunkSize);
-      if (data.byteLength !== expected) throw new Error('short-read');
+      if (data.byteLength !== pieceSize(meta, i)) throw new Error('short-read');
       await putChunk(i, data);
       have.add(i);
       onProgress?.(have.size, meta.chunks);
@@ -133,9 +191,29 @@ export async function download(onProgress) {
   }
 }
 
+const pieceUrl = (meta, i) => siteUrl(meta.file.replace('{n}', String(i).padStart(3, '0')));
+
+// Each piece goes straight from the network to the end of the file.
+async function downloadToFile(meta, onProgress) {
+  let n = await pieces(meta);
+  const size = await files.mapSize();
+  if (n < meta.chunks && size !== n * meta.chunkSize) { // a piece was cut off while being written
+    await files.mapDelete();
+    n = 0;
+  }
+  for (let i = n; i < meta.chunks; i++) {
+    if (dl.cancel) return 'paused';
+    await files.mapFetch(pieceUrl(meta, i), i * meta.chunkSize, pieceSize(meta, i));
+    onProgress?.(i + 1, meta.chunks);
+  }
+  if (await files.mapSize() !== meta.size) throw new Error('short-read');
+  setLocalMeta({ ...meta, complete: true });
+  return 'done';
+}
+
 export async function deleteOfflineMap() {
   dl.cancel = true;
-  await clearChunks();
+  await clearAll();
   setLocalMeta(null);
 }
 
@@ -183,11 +261,20 @@ export class ChunkSource {
   }
 }
 
+// pmtiles Source that reads byte ranges from the file on the phone.
+class FileSource {
+  constructor(meta) { this.meta = meta; }
+
+  getKey() { return `cz-offline-${this.meta.version}`; }
+
+  async getBytes(offset, length) { return { data: await files.mapRead(offset, length) }; }
+}
+
 export function offlineLayer(lang) {
   const meta = localMeta();
   if (!meta?.complete || typeof protomapsL === 'undefined' || typeof pmtiles === 'undefined') return null;
   return protomapsL.leafletLayer({
-    url: new pmtiles.PMTiles(new ChunkSource(meta)),
+    url: new pmtiles.PMTiles(meta.inFile ? new FileSource(meta) : new ChunkSource(meta)),
     maxZoom: 19,
     maxDataZoom: meta.maxZoom || 13,
     flavor: 'light',

@@ -3,7 +3,7 @@
 // user review the list, then create the places (with some or all photos).
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
-import { readPhotoInfo, importPhoto, makeThumb } from './photos.js';
+import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
 import { reverseGeocode } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
 
@@ -22,6 +22,7 @@ let busy = false;
 let cancelled = false;
 let seq = 0;
 let thumbUrls = [];
+let picked = [];     // everything chosen for this import
 
 function metres(a, b) {
   const R = 6371000;
@@ -121,7 +122,7 @@ async function enrich(mySeq) {
     if (mySeq !== seq) return;
     const g = groups[i];
     try {
-      const { thumb } = await makeThumb(g.photos[0].file);
+      const thumb = await previewOf(g.photos[0].file);
       if (mySeq !== seq) return;
       if (thumb) { g.thumbUrl = URL.createObjectURL(thumb); thumbUrls.push(g.thumbUrl); }
     } catch { /* no preview */ }
@@ -139,6 +140,8 @@ async function start(files) {
   const mySeq = ++seq;
   thumbUrls.forEach((u) => URL.revokeObjectURL(u));
   thumbUrls = [];
+  dropPicked();
+  picked = files;
   groups = [];
   $('#bulk-list').innerHTML = '';
   $('#bulk-summary').textContent = t('bulk_reading', 0, files.length);
@@ -222,9 +225,8 @@ async function runImport() {
           if (cancelled) break;
           try {
             const rec = await importPhoto(ph.file);
-            const data = await ph.file.arrayBuffer(); // one original in memory at a time
-            if (!data.byteLength || (ph.file.size && data.byteLength !== ph.file.size)) throw new Error('short read');
-            await store.addPhoto({ ...rec.meta, placeId: saved.id }, data);
+            // one original in memory at a time
+            await store.addPhoto({ ...rec.meta, placeId: saved.id }, await originalSource(ph.file));
             ph.saved = true;
             if (!g.cover && rec.meta.thumb) g.cover = rec.meta.id;
           } catch (e) {
@@ -267,17 +269,24 @@ function close() {
   $('#sheet-bulk').classList.add('hidden');
   thumbUrls.forEach((u) => URL.revokeObjectURL(u));
   thumbUrls = [];
+  dropPicked();
   groups = [];
   $('#bulk-list').innerHTML = '';
+}
+
+// The app's copies of photos that were not imported (saved ones have moved).
+function dropPicked() {
+  picked.forEach((f) => f.discard?.());
+  picked = [];
 }
 
 export function initBulk(theBanner, done) {
   banner = theBanner;
   onDone = done;
-  $('#bulk-input').addEventListener('change', (e) => {
-    const files = [...e.target.files];
-    e.target.value = '';
-    start(files);
+  initPhotoInput($('#bulk-input'), {
+    onPicked: start,
+    onProgress: (n, total) => banner(total ? t('picking_photos', n, total) : null),
+    onFailed: (n) => banner(t('pick_failed', n), 6000),
   });
   document.querySelectorAll('#seg-bulk-keep button').forEach((b) => b.addEventListener('click', () => {
     keep = b.dataset.keep;

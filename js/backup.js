@@ -1,7 +1,8 @@
 // Backup to .zip files and restore from them.
 //
 // A backup is one or more zip parts (each at most PART_LIMIT of photos) so a
-// phone never has to hold gigabytes in memory. Every part is a complete,
+// phone never has to hold gigabytes in memory. The installed app writes parts
+// straight to disk, so there they can be bigger. Every part is a complete,
 // importable unit:
 //   manifest.json  { format, version, exportedAt, part, parts, places[], photos[] }
 //   photos/<id>.<ext>  original files, byte for byte
@@ -9,11 +10,13 @@
 // places[] holds every place (deleted ones too, so deletes carry over);
 // photos[] holds the metadata of the photos inside this part.
 import * as store from './store.js';
-import { ZipWriter, readZipIndex, readZipEntry } from './zip.js';
+import { ZipWriter, readZipIndex, readZipEntry, crc32 } from './zip.js';
+import * as files from './files.js';
+import { isNative } from './native.js';
 
 const FORMAT = 'cestovnik-backup';
 const VERSION = 1;
-const PART_LIMIT = 100 * 1024 * 1024;
+const PART_LIMIT = (files.hasFiles ? 1000 : 100) * 1024 * 1024;
 const UNKNOWN_SIZE = 6 * 1024 * 1024; // estimate for photos without a recorded size
 
 function ext(type, name) {
@@ -42,6 +45,69 @@ function planParts(photos) {
   return parts;
 }
 
+// Collects a part in memory (browser).
+class MemoryPart {
+  constructor(name) { this.name = name; this.zip = new ZipWriter(); }
+
+  async addPhoto(path, id, size) {
+    const bytes = (await store.getPhotoData(id))?.data;
+    if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || (size && bytes.byteLength !== size)) return false;
+    this.zip.add(path, bytes);
+    return true;
+  }
+
+  async add(path, bytes) { this.zip.add(path, bytes); }
+
+  async finish() { return new File([this.zip.finish()], this.name, { type: 'application/zip' }); }
+
+  async abort() { /* nothing on disk */ }
+}
+
+// Writes a part to a file on the phone (installed app). Photos are copied
+// natively and never pass through the web view.
+class FilePart {
+  constructor(name) { this.name = name; this.size = 0; this.zip = new ZipWriter(); }
+
+  async write(blob) { this.size = await files.appendBlob(this.name, blob, this.size); }
+
+  async addPhoto(path, id, size) {
+    const rec = await store.getPhotoData(id);
+    if (rec?.data) { // not moved to a file yet
+      if (!rec.data.byteLength || (size && rec.data.byteLength !== size)) return false;
+      await this.add(path, rec.data);
+      return true;
+    }
+    if (!rec?.file || !(await store.originalSize(id))) return false;
+    const sum = await files.photoChecksum(rec.file);
+    if (!sum.size || (size && sum.size !== size)) return false;
+    await this.write(this.zip.entry(path, sum.size, sum.crc));
+    const end = await files.appendPhoto(this.name, rec.file, this.size);
+    if (end !== this.size + sum.size) throw new Error('photo changed during the backup');
+    this.size = end;
+    return true;
+  }
+
+  async add(path, data) {
+    const bytes = new Uint8Array(data);
+    await this.write(new Blob([this.zip.entry(path, bytes.length, crc32(bytes)), bytes]));
+  }
+
+  // Looks like a File to the caller; `staged` marks it for shareFile.
+  async finish() {
+    await this.write(this.zip.end());
+    return { name: this.name, size: this.size, staged: true };
+  }
+
+  async abort() { await files.discard(this.name); }
+}
+
+let building = Promise.resolve();
+
+// A finished part is not needed any more.
+export function dropPart(file) {
+  if (file?.staged) files.discard(file.name);
+}
+
 // Returns { parts, photoCount, bytes, next(i) -> Promise<File> }.
 export async function prepareBackup() {
   const { places, photos } = await store.everything();
@@ -60,7 +126,25 @@ export async function prepareBackup() {
     // out and listed in this.failed, so the backup is never reported as
     // complete when it isn't.
     async build(i, onProgress) {
-      const zip = new ZipWriter();
+      const suffix = plan.length > 1 ? `-${i + 1}z${plan.length}` : '';
+      const name = `cestovnik-zaloha-${day}${suffix}.zip`;
+      // a build left running when its sheet was closed must end first: both
+      // would write to the same file
+      const before = building;
+      const job = (async () => {
+        await before;
+        const out = files.hasFiles ? new FilePart(name) : new MemoryPart(name);
+        try {
+          return await this.fill(out, i, onProgress);
+        } catch (e) {
+          await out.abort();
+          throw e;
+        }
+      })();
+      building = job.catch(() => {});
+      return job;
+    },
+    async fill(out, i, onProgress) {
       const list = [];
       const group = plan[i];
       let n = 0;
@@ -69,27 +153,21 @@ export async function prepareBackup() {
         const ph = (await store.getPhotoMeta(planned.id)) || planned;
         const { thumb, ...meta } = ph;
         if (!ph.deletedAt) {
-          const rec = await store.getPhotoData(ph.id);
-          let bytes = rec?.data;
-          if (bytes instanceof Blob) bytes = await bytes.arrayBuffer();
-          const ok = bytes instanceof ArrayBuffer && bytes.byteLength > 0
-            && (!ph.size || bytes.byteLength === ph.size);
-          if (!ok) {
+          meta.file = `photos/${ph.id}.${ext(ph.type, ph.name)}`;
+          if (!(await out.addPhoto(meta.file, ph.id, ph.size))) {
             this.failed.push(ph.name || ph.id);
             onProgress?.(++n, group.length);
             continue;
           }
-          meta.file = `photos/${ph.id}.${ext(ph.type, ph.name)}`;
-          zip.add(meta.file, bytes);
           if (thumb) {
             meta.thumbFile = `thumbs/${ph.id}.jpg`;
-            zip.add(meta.thumbFile, await thumb.arrayBuffer());
+            await out.add(meta.thumbFile, await thumb.arrayBuffer());
           }
         }
         list.push(meta);
         onProgress?.(++n, group.length);
       }
-      zip.addText('manifest.json', JSON.stringify({
+      await out.add('manifest.json', new TextEncoder().encode(JSON.stringify({
         format: FORMAT,
         version: VERSION,
         exportedAt,
@@ -97,9 +175,8 @@ export async function prepareBackup() {
         parts: plan.length,
         places: placesJson,
         photos: list,
-      }, null, 1));
-      const suffix = plan.length > 1 ? `-${i + 1}z${plan.length}` : '';
-      return new File([zip.finish()], `cestovnik-zaloha-${day}${suffix}.zip`, { type: 'application/zip' });
+      }, null, 1)));
+      return out.finish();
     },
   };
 }
@@ -177,6 +254,14 @@ export async function restoreBackup(files, onProgress) {
 
 // Must be called from a tap (iOS requires a user gesture for the share sheet).
 export async function shareFile(file) {
+  if (file.staged) {
+    try {
+      return await files.shareStaged(file.name);
+    } catch (e) {
+      console.error('share sheet failed', e);
+      return 'failed';
+    }
+  }
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
@@ -186,6 +271,7 @@ export async function shareFile(file) {
       return 'failed';
     }
   }
+  if (isNative) return 'failed'; // downloads don't work in an app's web view
   // no share sheet (desktop browsers): download the file
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
