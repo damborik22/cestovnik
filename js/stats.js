@@ -62,6 +62,14 @@ export function czRegionOf(place) {
   return null;
 }
 
+// Which part of the region filter a place belongs to: a kraj key, 'abroad',
+// or 'unknown' (added offline or without a Mapy.com key, not looked up yet).
+export function regionGroup(place) {
+  const code = (place.countryCode || '').toUpperCase();
+  if (code ? code !== 'CZ' : (place.country && !/^(česk|czech)/i.test(place.country))) return 'abroad';
+  return czRegionOf(place)?.key || 'unknown';
+}
+
 // "Jihomoravský kraj" / "Praha", for display
 export function czRegionLabel(place, lang) {
   const r = czRegionOf(place);

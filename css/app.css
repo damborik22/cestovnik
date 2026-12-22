@@ -638,6 +638,18 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
 .filter-row.on .switch { background: var(--c); }
 .filter-row.on .switch::after { left: 21px; }
 .filter-row:not(.on) .f-label { color: var(--muted); }
+#list-region {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.4);
+  background: var(--bg);
+  color: var(--fg);
+}
+#list-region.on { border-color: var(--brand); color: var(--brand); font-weight: 600; }
 #list-filter-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 #list-filter-note.hidden { display: none; }
 

@@ -3,7 +3,7 @@ import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
 import { reverseGeocode, searchPlaces } from './geo.js';
-import { renderStats, czRegionOf, czRegionLabel } from './stats.js';
+import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
@@ -557,6 +557,24 @@ function initLongPress() {
 /* ---------------- list ---------------- */
 
 let listUrls = [];
+let region = ''; // '' = everywhere, a kraj key, 'abroad' or 'unknown'
+
+// Fills the region menu with the regions these places are in.
+function renderRegionMenu(list) {
+  const counts = new Map();
+  list.forEach((p) => { const g = regionGroup(p); counts.set(g, (counts.get(g) || 0) + 1); });
+  const lang = getLang();
+  const kraje = CZ_REGIONS.map((r) => ({ key: r.key, label: lang === 'cs' ? r.cs : r.en }))
+    .sort((a, b) => a.label.localeCompare(b.label, lang));
+  const rows = [...kraje, { key: 'abroad', label: t('region_abroad') }, { key: 'unknown', label: t('region_unknown') }]
+    .filter((r) => counts.has(r.key) || r.key === region);
+  const sel = $('#list-region');
+  sel.replaceChildren(new Option(t('region_all'), ''),
+    ...rows.map((r) => new Option(`${r.label} (${counts.get(r.key) || 0})`, r.key)));
+  sel.value = region;
+  sel.classList.toggle('on', !!region);
+  sel.classList.toggle('hidden', !places.length);
+}
 
 function renderList() {
   listUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -564,8 +582,10 @@ function renderList() {
   const off = hiddenCats.size;
   $('#list-filter-note').classList.toggle('hidden', !off);
   $('#list-filter-note span').textContent = t('filter_note', off);
-  const items = places
-    .filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
+  const shown = places.filter((p) => (filter === 'all' || p.status === filter) && inCat(p));
+  renderRegionMenu(shown);
+  const items = shown
+    .filter((p) => !region || regionGroup(p) === region)
     .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
   document.querySelectorAll('#seg-filter button').forEach((b) => {
     b.classList.toggle('active', b.dataset.filter === filter);
@@ -573,7 +593,7 @@ function renderList() {
   renderStats($('#stats'), places, summary, getLang());
   const ul = $('#list-ul');
   if (!items.length) {
-    ul.innerHTML = `<li class="empty">${t('list_empty')}</li>`;
+    ul.innerHTML = `<li class="empty">${t(places.length ? 'list_no_match' : 'list_empty')}</li>`;
     return;
   }
   ul.innerHTML = items.map((p) => {
@@ -757,6 +777,7 @@ export async function initDiary(theMap, theBanner) {
   initPhotoInput($('#pick-photo-input'), { ...picking, onPicked: addFromPhotos });
 
   $('#btn-list').addEventListener('click', () => toggleList($('#list-panel').classList.contains('hidden')));
+  $('#list-region').addEventListener('change', (e) => { region = e.target.value; renderList(); });
   document.querySelectorAll('#seg-filter button').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.filter;
     renderList();
