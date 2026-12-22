@@ -12,15 +12,14 @@ name: iOS app
 # TestFlight setup (once):
 # - Settings > Environments > New environment "testflight": add yourself as
 #   required reviewer and limit deployments to the main branch and ios-v* tags.
-#   Put these four values in that environment's secrets (not repository
+#   Put these three values in that environment's secrets (not repository
 #   secrets), so only an approved upload job can read them:
-#   APPLE_TEAM_ID          10-character team ID (developer.apple.com > Membership)
 #   ASC_KEY_ID             App Store Connect API key ID
 #   ASC_ISSUER_ID          App Store Connect issuer ID
 #   ASC_KEY_P8             contents of the AuthKey_XXXX.p8 file
 # - The API key needs the Admin role (Apple's cloud signing creates the
 #   distribution certificate), and the app record for
-#   io.github.damborik22.cestovnik must exist in App Store Connect.
+#   com.cestovnik.app must exist in App Store Connect.
 
 on:
   push:
@@ -38,6 +37,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  APPLE_TEAM_ID: GR4V24Q77S # not secret: it is in every signed app
 
 concurrency:
   group: ios-${{ github.ref }}-${{ github.event_name }}
@@ -86,7 +88,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl location "$udid" set 50.0875,14.4213
           xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$udid" io.github.damborik22.cestovnik
+          xcrun simctl launch "$udid" com.cestovnik.app
           sleep 20
           mkdir -p shots
           xcrun simctl io "$udid" screenshot shots/launch.png \
@@ -142,7 +144,7 @@ jobs:
 
       - name: Archive (unsigned; signing happens at export)
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TEAM_ID: ${{ env.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
@@ -157,7 +159,7 @@ jobs:
 
       - name: Sign with Apple's cloud signing and upload to App Store Connect
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TEAM_ID: ${{ env.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
