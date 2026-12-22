@@ -59,17 +59,19 @@ the new version.
 | `js/app.js` | Startup, buttons, sheets |
 | `js/map.js` | Leaflet map, Mapy.com layers, my location |
 | `js/diary.js` | Pins, place detail and editor, photo viewer, list, search |
-| `js/store.js` | IndexedDB: places and photos (the only storage module) |
+| `js/store.js` | IndexedDB: places and photos (the only storage module); in the installed app original photos are files |
+| `js/files.js` | Installed app only: photo files, photo picker, share sheet, map file (native `DiaryFiles` plugin) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
 | `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
-| `js/offline.js` | Offline map download (IndexedDB) and PMTiles layer |
+| `js/offline.js` | Offline map download (IndexedDB, or a file in the installed app) and PMTiles layer |
 | `js/native.js` | What differs in the iOS app (site URLs, native plugins) |
 | `js/debuglog.js` | Error log shown in Settings › Diagnostics |
-| `ios/`, `capacitor.config.json` | iOS app (Capacitor) |
+| `ios/`, `capacitor.config.json` | iOS app (Capacitor); `ios/App/App/DiaryFilesPlugin.swift` is the app's own plugin |
+| `ios/ci/selftest.js` | Test run inside the app in the simulator by CI |
 | `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
 | `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |
 

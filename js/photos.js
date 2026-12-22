@@ -2,6 +2,7 @@
 // for lists and pins, and reads the date and GPS position from EXIF.
 
 import { uuid } from './store.js';
+import { hasFiles, pickPhotos, PickedPhoto } from './files.js';
 
 const THUMB_PX = 480;
 
@@ -126,30 +127,70 @@ export async function makeThumb(blob) {
 
 /* ---------------- public ---------------- */
 
-// Returns { meta, file }: meta is the photo record for store.addPhoto (with its
-// id already set, so a retried save can't duplicate it), file is the original.
-// The original is read into memory only when it is saved.
+// Lets the user choose photos: the native picker in the installed app (still
+// image only, never the video of a Live Photo), the file input in the browser.
+// onPicked gets an array of File or PickedPhoto.
+export function initPhotoInput(input, { onPicked, onProgress, onFailed }) {
+  input.addEventListener('change', () => {
+    const list = [...input.files];
+    input.value = '';
+    onPicked(list);
+  });
+  if (!hasFiles) return;
+  let open = false;
+  input.addEventListener('click', async (e) => {
+    e.preventDefault(); // keep the web view's own chooser closed
+    if (open) return;
+    open = true;
+    try {
+      const { photos, failed } = await pickPhotos(onProgress);
+      if (photos.length || failed) onProgress?.(0, 0);
+      if (photos.length) await onPicked(photos);
+      if (failed) onFailed?.(failed);
+    } catch (err) {
+      console.error('photo picker failed', err);
+      onProgress?.(0, 0);
+    } finally {
+      open = false;
+    }
+  });
+}
+
+// What store.addPhoto needs to save this original.
+export async function originalSource(file) {
+  if (file instanceof PickedPhoto) return file; // already on disk
+  const data = await file.arrayBuffer();
+  if (!data.byteLength || (file.size && data.byteLength !== file.size)) throw new Error('short read');
+  return data;
+}
+
+// Small preview of a File or PickedPhoto (null if it can't be made).
+export async function previewOf(file) {
+  return file instanceof PickedPhoto ? file.thumb : (await makeThumb(file)).thumb;
+}
+
 // Date and position only (fast: reads just the start of the file).
 export async function readPhotoInfo(file) {
+  if (file instanceof PickedPhoto) return { takenAt: exifDateToIso(file.dateTime), lat: file.lat, lon: file.lon };
   let exif = null;
   try { exif = readExif(await file.slice(0, 256 * 1024).arrayBuffer()); } catch { /* no EXIF */ }
   return { takenAt: exifDateToIso(exif?.dateTime), lat: exif?.lat ?? null, lon: exif?.lon ?? null };
 }
 
+// Returns { meta, file }: meta is the photo record for store.addPhoto (with its
+// id already set, so a retried save can't duplicate it), file is the original.
+// The original is read into memory only when it is saved.
 export async function importPhoto(file) {
-  let exif = null;
-  try {
-    // EXIF sits at the start of the file; 256 kB is plenty
-    exif = readExif(await file.slice(0, 256 * 1024).arrayBuffer());
-  } catch { /* no EXIF */ }
-  let thumb = null;
-  let width = null;
-  let height = null;
-  try {
-    ({ thumb, width, height } = await makeThumb(file));
-  } catch (e) {
-    // keep the original even if we can't make a preview
-    console.warn('thumbnail failed', file.name, e);
+  const info = await readPhotoInfo(file);
+  let { thumb = null, width = null, height = null } = file;
+  if (!thumb) {
+    try {
+      if (file instanceof PickedPhoto) throw new Error('no preview from the phone');
+      ({ thumb, width, height } = await makeThumb(file));
+    } catch (e) {
+      // keep the original even if we can't make a preview
+      console.warn('thumbnail failed', file.name, e);
+    }
   }
   return {
     file,
@@ -162,9 +203,7 @@ export async function importPhoto(file) {
       width,
       height,
       // EXIF only: on iOS the file date is usually the moment you picked it
-      takenAt: exifDateToIso(exif?.dateTime),
-      lat: exif?.lat ?? null,
-      lon: exif?.lon ?? null,
+      ...info,
     },
   };
 }

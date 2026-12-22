@@ -4,12 +4,14 @@ import { isNative } from './native.js';
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
+import { hasFiles, usedBytes } from './files.js';
+import { moveOriginalsToFiles, saveCopy } from './store.js';
 import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
-import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap } from './offline.js';
-import { prepareBackup, restoreBackup, shareFile, lastBackup, markBackedUp, backupOverdue } from './backup.js';
+import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
+import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.10.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -95,6 +97,11 @@ async function renderStorageInfo() {
       const persisted = await navigator.storage?.persisted?.();
       lines.push(persisted ? t('storage_persistent') : t('storage_best_effort'));
     }
+    if (hasFiles) {
+      lines.push(t('storage_files', formatBytes(await usedBytes())));
+      el.textContent = lines.join(' · ');
+      return;
+    }
     const est = await navigator.storage?.estimate?.();
     if (est) lines.push(t('storage_used', formatBytes(est.usage), formatBytes(est.quota)));
   } catch { /* not supported */ }
@@ -136,6 +143,7 @@ async function buildPart(i) {
   job.file = await job.plan.build(i, (n, total) => {
     backupUi({ status: t('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
   });
+  if (backupJob !== job) { dropPart(job.file); return; } // closed meanwhile
   job.index = i;
   job.saved = false;
   backupUi({
@@ -183,6 +191,7 @@ async function saveCurrentPart() {
 
 async function nextOrFinish() {
   const job = backupJob;
+  dropPart(job.file);
   job.file = null;
   if (job.index + 1 < job.plan.parts) {
     await buildPart(job.index + 1);
@@ -208,7 +217,7 @@ $('#btn-backup-again').addEventListener('click', () => {
   if (backupJob) { backupJob.saved = false; saveCurrentPart(); }
 });
 
-$('#btn-backup-close').addEventListener('click', () => { backupJob = null; closeSheets(); });
+$('#btn-backup-close').addEventListener('click', () => { dropPart(backupJob?.file); backupJob = null; closeSheets(); });
 $('#btn-backup').addEventListener('click', startBackup);
 
 $('#btn-check-photos').addEventListener('click', async () => {
@@ -348,7 +357,15 @@ $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
 initBulk(banner, reload);
-initDiary(map, banner).catch((e) => { console.error(e); banner(String(e), 8000); });
+initDiary(map, banner)
+  .then(async () => {
+    if (!hasFiles) return;
+    // older versions kept photos and the map in the web view's database
+    await saveCopy();
+    await moveOriginalsToFiles();
+    if (await moveMapToFile()) applyTiles();
+  })
+  .catch((e) => { console.error(e); banner(String(e), 8000); });
 
 backupOverdue().then((due) => { if (due && settings.mapyKey) banner(t('backup_reminder'), 6000); }).catch(() => {});
 

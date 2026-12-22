@@ -1,0 +1,600 @@
+import Capacitor
+import Foundation
+import ImageIO
+import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
+import zlib
+
+/// Files of the diary on the phone: original photos, the offline map, a copy
+/// of the diary's text records, plus the system photo picker and share sheet.
+///
+/// Folders (all inside the app's own container, no permission needed):
+///   Application Support/Diary/photos   originals, part of the iPhone backup
+///   Application Support/Diary/diary.json  copy of places and photo records
+///   Application Support/Map            offline map, left out of the backup
+///   tmp/staging                        half-written files, emptied at launch
+///
+/// The web side only ever passes plain file names, which are checked here, so
+/// nothing outside these folders can be reached.
+@objc(DiaryFilesPlugin)
+public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "DiaryFilesPlugin"
+    public let jsName = "DiaryFiles"
+    public let pluginMethods: [CAPPluginMethod] = {
+        var methods: [CAPPluginMethod] = [
+            .init(name: "info", returnType: CAPPluginReturnPromise),
+            .init(name: "append", returnType: CAPPluginReturnPromise),
+            .init(name: "appendPhoto", returnType: CAPPluginReturnPromise),
+            .init(name: "commit", returnType: CAPPluginReturnPromise),
+            .init(name: "discard", returnType: CAPPluginReturnPromise),
+            .init(name: "stat", returnType: CAPPluginReturnPromise),
+            .init(name: "checksum", returnType: CAPPluginReturnPromise),
+            .init(name: "remove", returnType: CAPPluginReturnPromise),
+            .init(name: "usage", returnType: CAPPluginReturnPromise),
+            .init(name: "list", returnType: CAPPluginReturnPromise),
+            .init(name: "writeDiary", returnType: CAPPluginReturnPromise),
+            .init(name: "readDiary", returnType: CAPPluginReturnPromise),
+            .init(name: "pickPhotos", returnType: CAPPluginReturnCallback),
+            .init(name: "share", returnType: CAPPluginReturnPromise),
+            .init(name: "mapSize", returnType: CAPPluginReturnPromise),
+            .init(name: "mapAppend", returnType: CAPPluginReturnPromise),
+            .init(name: "mapFetch", returnType: CAPPluginReturnPromise),
+            .init(name: "mapRead", returnType: CAPPluginReturnPromise),
+            .init(name: "mapTruncate", returnType: CAPPluginReturnPromise),
+            .init(name: "mapDelete", returnType: CAPPluginReturnPromise)
+        ]
+        #if DEBUG
+        methods.append(.init(name: "testImport", returnType: CAPPluginReturnPromise))
+        methods.append(.init(name: "testReport", returnType: CAPPluginReturnPromise))
+        #endif
+        return methods
+    }()
+
+    /// The only site the offline map may be downloaded from.
+    private static let mapHost = "damborik22.github.io"
+    private static let thumbPixels = 480
+
+    private let fm = FileManager.default
+    private let io = DispatchQueue(label: "diary.files")
+    private let mapIO = DispatchQueue(label: "diary.map")
+    private var pickCall: CAPPluginCall?
+    private lazy var session = URLSession(configuration: .ephemeral)
+
+    private lazy var support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private lazy var diary = support.appendingPathComponent("Diary", isDirectory: true)
+    private lazy var photos = diary.appendingPathComponent("photos", isDirectory: true)
+    private lazy var snapshot = diary.appendingPathComponent("diary.json")
+    private lazy var mapFolder = support.appendingPathComponent("Map", isDirectory: true)
+    private lazy var mapFile = mapFolder.appendingPathComponent("cz.pmtiles")
+    private lazy var staging = fm.temporaryDirectory.appendingPathComponent("staging", isDirectory: true)
+
+    override public func load() {
+        // touch the lazy values here, before several queues can use them
+        _ = (snapshot, mapFile, session)
+        try? fm.removeItem(at: staging)
+        do {
+            try prepareFolders()
+        } catch {
+            CAPLog.print("DiaryFiles: cannot create folders", error)
+        }
+    }
+
+    private func prepareFolders() throws {
+        for folder in [photos, mapFolder, staging] {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        // the map can be downloaded again: keep it out of the iCloud backup
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var folder = mapFolder
+        try folder.setResourceValues(values)
+    }
+
+    // MARK: - Helpers
+
+    private struct FileError: LocalizedError {
+        let text: String
+        init(_ text: String) { self.text = text }
+        var errorDescription: String? { text }
+    }
+
+    /// Runs `work` on a queue and answers the call with its result or error.
+    private func run(_ call: CAPPluginCall, on queue: DispatchQueue, _ work: @escaping () throws -> [String: Any]) {
+        queue.async {
+            autoreleasepool {
+                do {
+                    call.resolve(try work())
+                } catch {
+                    self.fail(call, error)
+                }
+            }
+        }
+    }
+
+    private func fail(_ call: CAPPluginCall, _ error: Error) {
+        call.reject(Self.describe(error), nil, error)
+    }
+
+    /// "quota" tells the web side to show its "storage is full" message.
+    private static func describe(_ error: Error) -> String {
+        var current: NSError? = error as NSError
+        while let e = current {
+            if (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError)
+                || (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC)) {
+                return "quota: the phone is full"
+            }
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return error.localizedDescription
+    }
+
+    /// A plain name such as "3f2a-….heic"; anything with a path is refused.
+    private func name(_ call: CAPPluginCall, _ key: String) throws -> String {
+        guard let value = call.getString(key),
+              value.range(of: "\\A[A-Za-z0-9][A-Za-z0-9_-]{0,99}\\.[a-z0-9]{1,5}\\z", options: .regularExpression) != nil else {
+            throw FileError("bad file name")
+        }
+        return value
+    }
+
+    private func stagedURL(_ call: CAPPluginCall, _ key: String = "file") throws -> URL {
+        staging.appendingPathComponent(try name(call, key))
+    }
+
+    private func photoURL(_ call: CAPPluginCall, _ key: String = "photo") throws -> URL {
+        photos.appendingPathComponent(try name(call, key))
+    }
+
+    private func bytes(_ call: CAPPluginCall) throws -> Data {
+        guard let text = call.getString("data"), let data = Data(base64Encoded: text) else {
+            throw FileError("bad data")
+        }
+        return data
+    }
+
+    private func size(_ url: URL) -> Int? {
+        guard let attributes = try? fm.attributesOfItem(atPath: url.path) else { return nil }
+        return (attributes[.size] as? NSNumber)?.intValue
+    }
+
+    /// Writes at `offset`, which must be the current end of the file, so a
+    /// repeated or lost piece can never go unnoticed.
+    private func append(_ data: Data, to url: URL, at offset: Int) throws {
+        if offset == 0 {
+            try data.write(to: url)
+            return
+        }
+        guard size(url) == offset else { throw FileError("pieces out of order") }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: data)
+    }
+
+    private func flush(_ url: URL) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.synchronize()
+    }
+
+    /// Calls `body` with the file in pieces of 1 MB.
+    private func eachPiece(of url: URL, _ body: (Data) throws -> Void) throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        while true {
+            let more: Bool = try autoreleasepool {
+                guard let data = try handle.read(upToCount: 1 << 20), !data.isEmpty else { return false }
+                try body(data)
+                return true
+            }
+            if !more { break }
+        }
+    }
+
+    // MARK: - Photos and staged files
+
+    /// The folder's path changes with app updates, so the web side asks for it
+    /// at every start and never stores it.
+    @objc func info(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            try self.prepareFolders()
+            return ["photos": self.photos.path]
+        }
+    }
+
+    @objc func append(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.stagedURL(call)
+            let data = try self.bytes(call)
+            let offset = call.getInt("offset") ?? 0
+            try self.append(data, to: url, at: offset)
+            return ["size": offset + data.count]
+        }
+    }
+
+    /// Adds a whole photo to the end of a staged file (building a backup).
+    @objc func appendPhoto(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.stagedURL(call)
+            let photo = try self.photoURL(call)
+            var offset = call.getInt("offset") ?? 0
+            guard offset > 0, self.size(url) == offset else { throw FileError("pieces out of order") }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try self.eachPiece(of: photo) { data in
+                try handle.write(contentsOf: data)
+                offset += data.count
+            }
+            return ["size": offset]
+        }
+    }
+
+    /// Moves a finished staged file among the photos, after checking its size.
+    @objc func commit(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let from = try self.stagedURL(call)
+            let to = try self.photoURL(call)
+            guard let expected = call.getInt("size"), expected > 0, self.size(from) == expected else {
+                throw FileError("file is not complete")
+            }
+            try self.flush(from)
+            if self.fm.fileExists(atPath: to.path) {
+                _ = try self.fm.replaceItemAt(to, withItemAt: from)
+            } else {
+                try self.fm.moveItem(at: from, to: to)
+            }
+            guard self.size(to) == expected else { throw FileError("file is not complete") }
+            return ["size": expected]
+        }
+    }
+
+    @objc func discard(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.stagedURL(call)
+            try? self.fm.removeItem(at: url)
+            return [:]
+        }
+    }
+
+    @objc func stat(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            ["size": self.size(try self.photoURL(call)) ?? -1]
+        }
+    }
+
+    @objc func checksum(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            var crc = zlib.crc32(0, nil, 0)
+            var total = 0
+            try self.eachPiece(of: try self.photoURL(call)) { data in
+                crc = data.withUnsafeBytes { raw in
+                    zlib.crc32(crc, raw.bindMemory(to: Bytef.self).baseAddress, uInt(data.count))
+                }
+                total += data.count
+            }
+            return ["crc": Int(crc), "size": total]
+        }
+    }
+
+    @objc func remove(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.photoURL(call)
+            if self.fm.fileExists(atPath: url.path) { try self.fm.removeItem(at: url) }
+            return [:]
+        }
+    }
+
+    /// Space taken by the originals and the offline map.
+    @objc func usage(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let names = try self.fm.contentsOfDirectory(atPath: self.photos.path)
+            let total = names.reduce(0) { $0 + (self.size(self.photos.appendingPathComponent($1)) ?? 0) }
+            return ["bytes": total + (self.size(self.mapFile) ?? 0)]
+        }
+    }
+
+    @objc func list(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            ["files": try self.fm.contentsOfDirectory(atPath: self.photos.path)]
+        }
+    }
+
+    // MARK: - Copy of the diary's records
+
+    @objc func writeDiary(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            guard let text = call.getString("text"), !text.isEmpty else { throw FileError("bad data") }
+            try Data(text.utf8).write(to: self.snapshot, options: .atomic)
+            return [:]
+        }
+    }
+
+    @objc func readDiary(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            guard self.fm.fileExists(atPath: self.snapshot.path) else { return [:] }
+            return ["text": try String(contentsOf: self.snapshot, encoding: .utf8)]
+        }
+    }
+
+    // MARK: - Share sheet
+
+    @objc func share(_ call: CAPPluginCall) {
+        let url: URL
+        do {
+            url = try stagedURL(call)
+            guard fm.fileExists(atPath: url.path) else { throw FileError("file is gone") }
+        } catch {
+            fail(call, error)
+            return
+        }
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                call.reject("busy")
+                return
+            }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, completed, _, error in
+                if let error { self.fail(call, error) } else { call.resolve(["completed": completed]) }
+            }
+            sheet.popoverPresentationController?.sourceView = host.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY, width: 0, height: 0)
+            host.present(sheet, animated: true)
+        }
+    }
+
+    // MARK: - Offline map
+
+    @objc func mapSize(_ call: CAPPluginCall) {
+        run(call, on: mapIO) { ["size": self.size(self.mapFile) ?? 0] }
+    }
+
+    /// Moves a map kept by an older version of the app into the file.
+    @objc func mapAppend(_ call: CAPPluginCall) {
+        run(call, on: mapIO) {
+            let data = try self.bytes(call)
+            let offset = call.getInt("offset") ?? 0
+            try self.append(data, to: self.mapFile, at: offset)
+            return ["size": offset + data.count]
+        }
+    }
+
+    /// Downloads one piece of the map straight to disk and adds it to the file.
+    @objc func mapFetch(_ call: CAPPluginCall) {
+        guard let text = call.getString("url"), let url = URL(string: text), Self.isMapAddress(url),
+              let expected = call.getInt("size"), expected > 0,
+              let offset = call.getInt("offset"), offset >= 0 else {
+            call.reject("bad map address")
+            return
+        }
+        session.downloadTask(with: url) { file, response, error in
+            // the downloaded file is gone once this closure returns
+            self.mapIO.sync {
+                do {
+                    if let error { throw error }
+                    guard let file, let http = response as? HTTPURLResponse else { throw FileError("no answer") }
+                    guard http.statusCode == 200 else { throw FileError("HTTP \(http.statusCode)") }
+                    guard let final = http.url, Self.isMapAddress(final) else { throw FileError("bad map address") }
+                    guard self.size(file) == expected else { throw FileError("short-read") }
+                    try self.append(try Data(contentsOf: file, options: .mappedIfSafe), to: self.mapFile, at: offset)
+                    call.resolve(["size": offset + expected])
+                } catch {
+                    self.fail(call, error)
+                }
+            }
+        }.resume()
+    }
+
+    private static func isMapAddress(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == mapHost
+    }
+
+    /// A few kilobytes of the map for one tile. Small, so base64 is fine here.
+    @objc func mapRead(_ call: CAPPluginCall) {
+        run(call, on: mapIO) {
+            guard let offset = call.getInt("offset"), offset >= 0,
+                  let length = call.getInt("length"), length > 0, length <= 16 << 20 else { throw FileError("bad range") }
+            let handle = try FileHandle(forReadingFrom: self.mapFile)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(offset))
+            let data = try handle.read(upToCount: length) ?? Data()
+            return ["data": data.base64EncodedString()]
+        }
+    }
+
+    /// Cuts off a piece that was only partly written.
+    @objc func mapTruncate(_ call: CAPPluginCall) {
+        run(call, on: mapIO) {
+            guard let size = call.getInt("size"), size >= 0, size <= (self.size(self.mapFile) ?? 0) else { throw FileError("bad size") }
+            let handle = try FileHandle(forWritingTo: self.mapFile)
+            defer { try? handle.close() }
+            try handle.truncate(atOffset: UInt64(size))
+            return ["size": size]
+        }
+    }
+
+    @objc func mapDelete(_ call: CAPPluginCall) {
+        run(call, on: mapIO) {
+            if self.fm.fileExists(atPath: self.mapFile.path) { try self.fm.removeItem(at: self.mapFile) }
+            return [:]
+        }
+    }
+
+    // MARK: - Photo picker
+
+    /// Opens the system photo picker. It runs outside the app, so no access to
+    /// the photo library is needed. Answers once per photo, then `done`.
+    @objc func pickPhotos(_ call: CAPPluginCall) {
+        call.keepAlive = true
+        DispatchQueue.main.async {
+            guard self.pickCall == nil, let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                call.keepAlive = false
+                call.reject("busy")
+                self.bridge?.releaseCall(call)
+                return
+            }
+            var config = PHPickerConfiguration()
+            config.filter = .images
+            config.selectionLimit = 0
+            if #available(iOS 17, *) {
+                config.preferredAssetRepresentationMode = .current // the file as it is, usually HEIC
+            } else {
+                config.preferredAssetRepresentationMode = .compatible // iOS 16 web views can't show HEIC
+            }
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = self
+            picker.presentationController?.delegate = self
+            self.pickCall = call
+            host.present(picker, animated: true)
+        }
+    }
+
+    private func finishPicking(_ call: CAPPluginCall, failed: Int) {
+        call.keepAlive = false
+        call.resolve(["done": true, "failed": failed])
+        bridge?.releaseCall(call)
+    }
+
+    /// One photo at a time, so memory use stays flat however many were picked.
+    private func importNext(_ results: ArraySlice<PHPickerResult>, total: Int, failed: Int, call: CAPPluginCall) {
+        guard let result = results.first else {
+            finishPicking(call, failed: failed)
+            return
+        }
+        let rest = results.dropFirst()
+        let provider = result.itemProvider
+        guard let type = Self.stillImageType(provider.registeredTypeIdentifiers) else {
+            importNext(rest, total: total, failed: failed + 1, call: call)
+            return
+        }
+        // Asks for the still image only. The video half of a Live Photo is a
+        // separate file which is never requested, so it is never copied.
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+            var failures = failed
+            self.io.sync {
+                autoreleasepool {
+                    do {
+                        guard let url else { throw error ?? FileError("photo not available") }
+                        var photo = try self.importImage(at: url, type: type, suggestedName: provider.suggestedName)
+                        photo["index"] = total - results.count + 1
+                        photo["total"] = total
+                        call.resolve(photo)
+                    } catch {
+                        CAPLog.print("DiaryFiles: photo import failed", error)
+                        failures += 1
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                self.importNext(rest, total: total, failed: failures, call: call)
+            }
+        }
+    }
+
+    /// Formats a web view can show, preferred when a photo comes in several.
+    /// Anything else (RAW, TIFF) is kept as it is, with a preview.
+    private static let shownTypes: [UTType] = {
+        let common: [UTType] = [.jpeg, .png, .webP, .gif]
+        if #available(iOS 17, *) { return common + [.heic, .heif] }
+        return common // iOS 16 web views can't show HEIC
+    }()
+
+    static func stillImageType(_ identifiers: [String]) -> UTType? {
+        let types = identifiers.compactMap { UTType($0) }
+        return types.first { shownTypes.contains($0) } ?? types.first { $0.conforms(to: .image) }
+    }
+
+    /// Copies the image into staging byte for byte and reads its details.
+    private func importImage(at url: URL, type: UTType, suggestedName: String?) throws -> [String: Any] {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw FileError("not an image") }
+        let ext = type == .jpeg ? "jpg" : (type.preferredFilenameExtension?.lowercased() ?? "bin")
+        let file = "\(UUID().uuidString.lowercased()).\(ext)"
+        let target = staging.appendingPathComponent(file)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        try fm.copyItem(at: url, to: target)
+        guard let bytes = size(target), bytes > 0 else {
+            try? fm.removeItem(at: target)
+            throw FileError("photo is empty")
+        }
+        let base = (suggestedName as NSString?)?.deletingPathExtension ?? "photo"
+        var out = Self.details(of: source)
+        out["file"] = file
+        out["name"] = "\(base).\(ext)"
+        out["type"] = type.preferredMIMEType ?? "application/octet-stream"
+        out["size"] = bytes
+        return out
+    }
+
+    /// Date taken (local time, as the camera wrote it), position, size, preview.
+    static func details(of source: CGImageSource) -> [String: Any] {
+        var out: [String: Any] = [:]
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let gps = props[kCGImagePropertyGPSDictionary] as? [CFString: Any] ?? [:]
+
+        if let date = (exif[kCGImagePropertyExifDateTimeOriginal] ?? exif[kCGImagePropertyExifDateTimeDigitized]
+            ?? tiff[kCGImagePropertyTIFFDateTime]) as? String {
+            out["dateTime"] = date
+        }
+        if let lat = (gps[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue,
+           let lon = (gps[kCGImagePropertyGPSLongitude] as? NSNumber)?.doubleValue,
+           lat.isFinite, lon.isFinite, lat != 0 || lon != 0 {
+            out["lat"] = (gps[kCGImagePropertyGPSLatitudeRef] as? String) == "S" ? -abs(lat) : lat
+            out["lon"] = (gps[kCGImagePropertyGPSLongitudeRef] as? String) == "W" ? -abs(lon) : lon
+        }
+        if let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+           let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue {
+            let turned = ((props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+            out["width"] = turned ? height : width
+            out["height"] = turned ? width : height
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbPixels
+        ]
+        if let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+           let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.8) {
+            out["thumb"] = jpeg.base64EncodedString()
+        }
+        return out
+    }
+
+    // MARK: - Self-test (debug builds only, see ios/ci/selftest.js)
+
+    #if DEBUG
+    @objc func testImport(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let url = try self.stagedURL(call)
+            guard let type = UTType(filenameExtension: url.pathExtension) else { throw FileError("unknown type") }
+            return try self.importImage(at: url, type: type, suggestedName: "IMG_0001")
+        }
+    }
+
+    @objc func testReport(_ call: CAPPluginCall) {
+        run(call, on: io) {
+            let folder = self.fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            try Data((call.getString("text") ?? "").utf8).write(to: folder.appendingPathComponent("selftest.txt"), options: .atomic)
+            return [:]
+        }
+    }
+    #endif
+}
+
+extension DiaryFilesPlugin: PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let call = pickCall else { return }
+        pickCall = nil
+        importNext(results[...], total: results.count, failed: 0, call: call)
+    }
+
+    /// Swiped down without choosing.
+    public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard let call = pickCall else { return }
+        pickCall = nil
+        finishPicking(call, failed: 0)
+    }
+}

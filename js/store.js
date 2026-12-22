@@ -7,6 +7,8 @@
 // photos:     { id, placeId, thumbData (small JPEG as ArrayBuffer or null), name, type, size,
 //               width, height, takenAt, lat, lon, createdAt, updatedAt, deletedAt }
 // photoData:  { id, data (ArrayBuffer of the ORIGINAL file, untouched), type }
+//             in the installed app instead { id, file, size, type }: the
+//             original is a normal file on the phone (see files.js)
 //
 // Binary data is stored as ArrayBuffers, never Blobs: iOS Safari can lose
 // Blobs kept in IndexedDB (they turn into unreadable "?" images). Callers
@@ -16,6 +18,14 @@
 // map one-to-one onto a cloud table + file bucket later. Deletes are soft
 // (deletedAt) so a future sync can pass them on; the original bytes are
 // removed right away to free space.
+//
+// Files and records can't be written in one step, so the order matters: a file
+// is complete on disk before a record points to it, and a record is gone
+// before its file is deleted. A crash in between leaves at most a spare file,
+// never a record without its photo.
+import * as files from './files.js';
+
+const { hasFiles } = files;
 
 const DB_NAME = 'cestovnik';
 const DB_VERSION = 2;
@@ -60,6 +70,7 @@ function open() {
           console.warn('migration failed, will retry next start', e);
         }
       }
+      if (hasFiles) await recover(db);
       return db;
     }).catch((e) => { dbPromise = null; throw e; });
   }
@@ -151,6 +162,133 @@ async function migrateThumbs(db) {
   }
 }
 
+/* ---------------- files on the phone (installed app) ---------------- */
+
+// Originals saved in the database by older versions: move them to files, one
+// at a time. The database copy goes only after the file was read back and is
+// identical. Interrupted or failed ones are simply tried again next start.
+let moving = null;
+export function moveOriginalsToFiles() {
+  if (!hasFiles) return Promise.resolve(0);
+  moving ??= moveAll().finally(() => { moving = null; });
+  return moving;
+}
+
+async function moveAll() {
+  const ids = await withDb((db) => reqP(db.transaction('photoData').objectStore('photoData').getAllKeys()));
+  let moved = 0;
+  for (const id of ids) {
+    try {
+      if (await moveOne(id)) moved++;
+    } catch (e) {
+      console.warn('original not moved to a file yet', id, e);
+      if (/quota/i.test(e.message || '')) break; // phone is full: keep the rest where it is
+    }
+  }
+  if (moved) changed();
+  return moved;
+}
+
+async function moveOne(id) {
+  const rec = await getPhotoData(id);
+  if (!rec?.data?.byteLength) return false; // already a file
+  const file = files.photoFile(id, rec.type);
+  await files.savePhotoFile(file, rec.data);
+  const copy = new Uint8Array(await files.readPhotoFile(file));
+  const orig = new Uint8Array(rec.data);
+  if (copy.length !== orig.length || copy.some((b, i) => b !== orig[i])) throw new Error('copy differs');
+  const state = await withDb(async (db) => {
+    const tx = db.transaction('photoData', 'readwrite');
+    const s = tx.objectStore('photoData');
+    let result = 'gone';
+    const r = s.get(id);
+    r.onsuccess = () => {
+      if (!r.result) return; // deleted meanwhile
+      if (r.result.file) { result = 'kept'; return; }
+      s.put({ id, file, size: orig.length, type: rec.type });
+      result = 'moved';
+    };
+    await done(tx);
+    return result;
+  });
+  // deleted meanwhile, and not put back by a restore either
+  if (state === 'gone' && !(await getPhotoData(id))) await files.removePhotoFile(file);
+  return state === 'moved';
+}
+
+// A copy of all records (no pictures) kept as a file next to the originals, so
+// the photos still have their places if iOS ever clears the database.
+let copyTimer = null;
+let copyOff = false;
+function changed() {
+  if (!hasFiles || copyOff) return;
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(saveCopy, 2000);
+}
+
+export async function saveCopy() {
+  clearTimeout(copyTimer);
+  copyTimer = null;
+  if (!hasFiles) return;
+  try {
+    const { places, photos } = await withDb(async (db) => {
+      const tx = db.transaction(['places', 'photos']);
+      const [a, b] = await Promise.all([reqP(tx.objectStore('places').getAll()), reqP(tx.objectStore('photos').getAll())]);
+      return { places: a, photos: b.map(({ thumbData, thumb, blob, ...rec }) => rec) };
+    });
+    if (!copyOff && (places.length || photos.length)) await files.writeDiary(JSON.stringify({ version: 1, places, photos }));
+  } catch (e) {
+    console.warn('copy of the diary not saved', e);
+  }
+}
+
+if (hasFiles) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && copyTimer) saveCopy();
+  });
+}
+
+// An empty database although a copy exists means iOS cleared it (deleting
+// every place in the app still leaves its records): fill it from the copy.
+async function recover(db) {
+  const tx = db.transaction(['places', 'photos']);
+  const counts = await Promise.all([reqP(tx.objectStore('places').count()), reqP(tx.objectStore('photos').count())]);
+  if (counts[0] || counts[1]) return;
+  try {
+    const text = await files.readDiary();
+    if (!text) return;
+    const copy = JSON.parse(text);
+    const onDisk = new Map((await files.listPhotoFiles()).map((f) => [f.slice(0, f.lastIndexOf('.')), f]));
+    const sizes = new Map();
+    for (const p of copy.photos) {
+      if (!p.deletedAt && onDisk.has(p.id)) sizes.set(p.id, await files.photoFileSize(onDisk.get(p.id)));
+    }
+    const w = db.transaction(['places', 'photos', 'photoData'], 'readwrite');
+    copy.places.forEach((p) => w.objectStore('places').put(p));
+    copy.photos.forEach((p) => {
+      w.objectStore('photos').put({ ...p, thumbData: null, ...(p.deletedAt ? {} : { needsThumb: true }) });
+      if (sizes.has(p.id)) {
+        w.objectStore('photoData').put({ id: p.id, file: onDisk.get(p.id), size: sizes.get(p.id), type: p.type || 'image/jpeg' });
+      }
+    });
+    await done(w);
+    console.warn(`diary recovered from its copy: ${copy.places.length} places, ${copy.photos.length} photos`);
+  } catch (e) {
+    copyOff = true; // don't overwrite a copy we could not read
+    console.error('diary copy could not be read', e);
+  }
+}
+
+// Puts the original in its file and returns the record pointing to it, or the
+// record holding the bytes in the browser. source: ArrayBuffer or PickedPhoto.
+async function dataRecord(id, type, source) {
+  if (!hasFiles) return { id, data: source, type };
+  const file = files.photoFile(id, type);
+  return { id, file, size: await files.savePhotoFile(file, source), type };
+}
+
+/* ---------------- records ---------------- */
+
 // record as stored -> record as callers see it
 function fromDb(rec) {
   if (!rec) return rec;
@@ -191,8 +329,19 @@ export function putPlace(place) {
     const tx = db.transaction('places', 'readwrite');
     tx.objectStore('places').put(place);
     await done(tx);
+    changed();
     return place;
   });
+}
+
+// Deletes an original's record; its file name (if any) goes to `gone`, to be
+// deleted once the transaction is through.
+function removeOriginal(data, id, gone) {
+  const r = data.get(id);
+  r.onsuccess = () => {
+    if (r.result?.file) gone.push(r.result.file);
+    data.delete(id);
+  };
 }
 
 export function deletePlace(id) {
@@ -202,14 +351,17 @@ export function deletePlace(id) {
     const places = tx.objectStore('places');
     const photos = tx.objectStore('photos');
     const data = tx.objectStore('photoData');
+    const gone = [];
     const pr = places.get(id);
     pr.onsuccess = () => { if (pr.result) places.put({ ...pr.result, deletedAt: t, updatedAt: t }); };
     const ph = photos.index('placeId').getAll(id);
     ph.onsuccess = () => ph.result.forEach((p) => {
       photos.put({ ...p, thumbData: null, deletedAt: t, updatedAt: t });
-      data.delete(p.id);
+      removeOriginal(data, p.id, gone);
     });
     await done(tx);
+    changed();
+    for (const file of gone) await files.removePhotoFile(file);
   });
 }
 
@@ -245,26 +397,29 @@ export async function photoSummary(places) {
   return out;
 }
 
-// meta: photo record without data; data: ArrayBuffer of the original file.
-// Both are written in one transaction, so a photo is never half-saved.
-export async function addPhoto(meta, data) {
+// meta: photo record without data; source: the original, as an ArrayBuffer or
+// a PickedPhoto (files.js). A photo is never half-saved.
+export async function addPhoto(meta, source) {
   const t = now();
   const p = await toDb({ ...meta, id: meta.id || uuid(), createdAt: meta.createdAt || t, updatedAt: t, deletedAt: null });
+  const data = await dataRecord(p.id, p.type || 'image/jpeg', source);
   return withDb(async (db) => {
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
-    tx.objectStore('photoData').put({ id: p.id, data, type: p.type || 'image/jpeg' });
+    tx.objectStore('photoData').put(data);
     tx.objectStore('photos').put(p);
     await done(tx);
+    changed();
     return fromDb(p);
   });
 }
 
 // The original file as a Blob (or null if missing).
-export function getOriginal(id) {
-  return withDb(async (db) => {
-    const r = await reqP(db.transaction('photoData').objectStore('photoData').get(id));
-    return r ? new Blob([r.data], { type: r.type }) : null;
-  });
+export async function getOriginal(id) {
+  const r = await getPhotoData(id);
+  if (!r) return null;
+  if (!r.file) return new Blob([r.data], { type: r.type });
+  if (await files.photoFileSize(r.file) <= 0) return null;
+  return new Blob([await files.readPhotoFile(r.file)], { type: r.type });
 }
 
 export function deletePhoto(id) {
@@ -274,8 +429,11 @@ export function deletePhoto(id) {
     const photos = tx.objectStore('photos');
     const r = photos.get(id);
     r.onsuccess = () => { if (r.result) photos.put({ ...r.result, thumbData: null, deletedAt: t, updatedAt: t }); };
-    tx.objectStore('photoData').delete(id);
+    const gone = [];
+    removeOriginal(tx.objectStore('photoData'), id, gone);
     await done(tx);
+    changed();
+    for (const file of gone) await files.removePhotoFile(file);
   });
 }
 
@@ -292,7 +450,7 @@ export function everything() {
   });
 }
 
-// { data: ArrayBuffer, type } of an original, or null.
+// { data: ArrayBuffer, type } or { file, size, type } of an original, or null.
 export function getPhotoData(id) {
   return withDb(async (db) => (await reqP(db.transaction('photoData').objectStore('photoData').get(id))) || null);
 }
@@ -305,19 +463,36 @@ export function getPhotoMeta(id) {
   return withDb(async (db) => fromDb(await reqP(db.transaction('photos').objectStore('photos').get(id))));
 }
 
+// Bytes of the original really there right now (0 = missing).
+export async function originalSize(id) {
+  const r = await getPhotoData(id);
+  if (r?.file) return Math.max(0, await files.photoFileSize(r.file));
+  return r?.data?.byteLength ?? 0;
+}
+
 // Raw write of a photo record (timestamps as given) and, if given, its original.
-export async function putPhoto(meta, data) {
+export async function putPhoto(meta, source) {
   const rec = await toDb(meta);
+  const data = source && !meta.deletedAt ? await dataRecord(meta.id, meta.type || 'image/jpeg', source) : null;
   return withDb(async (db) => {
     const tx = db.transaction(['photos', 'photoData'], 'readwrite');
     tx.objectStore('photos').put(rec);
-    if (data) tx.objectStore('photoData').put({ id: meta.id, data, type: meta.type || 'image/jpeg' });
-    if (meta.deletedAt) tx.objectStore('photoData').delete(meta.id);
+    const gone = [];
+    const s = tx.objectStore('photoData');
+    const old = s.get(meta.id);
+    old.onsuccess = () => {
+      const file = old.result?.file;
+      if (file && (meta.deletedAt || (data && data.file !== file))) gone.push(file);
+      if (meta.deletedAt) s.delete(meta.id); else if (data) s.put(data);
+    };
     await done(tx);
+    changed();
+    for (const file of gone) await files.removePhotoFile(file);
   });
 }
 
-export function hasPhotoData(id) {
+export async function hasPhotoData(id) {
+  if (hasFiles) return (await originalSize(id)) > 0;
   return withDb(async (db) => (await reqP(db.transaction('photoData').objectStore('photoData').count(id))) > 0);
 }
 
@@ -372,11 +547,11 @@ export async function photoHealth() {
   const photos = await allPhotos();
   const out = [];
   for (const p of photos) {
-    const rec = await getPhotoData(p.id);
-    const bytes = rec?.data?.byteLength ?? 0;
+    const bytes = await originalSize(p.id);
     out.push({
       id: p.id,
       name: p.name,
+      type: p.type,
       placeId: p.placeId,
       hasThumb: !!p.thumb,
       originalOk: bytes > 0 && (!p.size || bytes === p.size),

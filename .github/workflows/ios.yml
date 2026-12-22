@@ -4,8 +4,9 @@ name: iOS app
 # at home.
 #
 # - Every push and pull request that touches the app: a simulator build, then
-#   the app is launched in the iOS Simulator and a screenshot is saved as an
-#   artifact. Needs no secrets.
+#   the app is launched in the iOS Simulator, a screenshot is saved as an
+#   artifact and ios/ci/selftest.js tests photo and map storage inside the
+#   app. Needs no secrets.
 # - A tag like ios-v0.9.0, or "Run workflow" with "Upload to TestFlight":
 #   a signed release build uploaded to TestFlight.
 #
@@ -93,6 +94,26 @@ jobs:
           mkdir -p shots
           xcrun simctl io "$udid" screenshot shots/launch.png \
             || xcrun simctl io "$udid" screenshot --display=1 shots/launch.png
+
+      - name: Test the native storage inside the app
+        run: |
+          set -euo pipefail
+          sips -s format heic ios/ci/test-photo.jpg --out "$RUNNER_TEMP/test.heic" || echo "no HEIC sample"
+          test="$RUNNER_TEMP/selftest.js"
+          {
+            echo "window.TEST_JPEG='$(base64 -i ios/ci/test-photo.jpg | tr -d '\n')';"
+            if [ -s "$RUNNER_TEMP/test.heic" ]; then echo "window.TEST_HEIC='$(base64 -i "$RUNNER_TEMP/test.heic" | tr -d '\n')';"; fi
+            cat ios/ci/selftest.js
+          } > "$test"
+          xcrun simctl terminate booted com.cestovnik.app || true
+          SIMCTL_CHILD_CESTOVNIK_SELFTEST="$test" xcrun simctl launch booted com.cestovnik.app
+          report="$(xcrun simctl get_app_container booted com.cestovnik.app data)/Documents/selftest.txt"
+          for _ in $(seq 60); do
+            sleep 3
+            if [ -f "$report" ] && tail -1 "$report" | grep -qE '^(PASS|FAIL)$'; then break; fi
+          done
+          cat "$report" || { echo "::error::The test did not start"; exit 1; }
+          tail -1 "$report" | grep -qx PASS
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
