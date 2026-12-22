@@ -21,6 +21,9 @@ name: iOS app
 # - The API key needs the Admin role (Apple's cloud signing creates the
 #   distribution certificate), and the app record for
 #   com.cestovnik.app must exist in App Store Connect.
+# - Sharing from Photos needs the App Group group.com.cestovnik.app, switched on
+#   for both App IDs, com.cestovnik.app and com.cestovnik.app.share
+#   (developer.apple.com > Certificates, Identifiers & Profiles).
 
 on:
   push:
@@ -74,9 +77,12 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            -derivedDataPath build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build > build.log 2>&1 \
             || { tail -80 build.log; exit 1; }
           tail -5 build.log
+          # the TestFlight job relies on this script: try it on a copy
+          cp -R build/Build/Products/Debug-iphonesimulator/App.app "$RUNNER_TEMP/App.app"
+          ios/ci/add-entitlements.sh "$RUNNER_TEMP/App.app"
 
       - name: Launch in the simulator and take a screenshot
         run: |
@@ -177,6 +183,7 @@ jobs:
             CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
             archive > archive.log 2>&1 || { tail -80 archive.log; exit 1; }
           tail -5 archive.log
+          ios/ci/add-entitlements.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
 
       - name: Sign with Apple's cloud signing and upload to App Store Connect
         env:

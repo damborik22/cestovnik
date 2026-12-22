@@ -275,9 +275,11 @@ function openEditor(place, photos = [], staged = []) {
   openSheet('#sheet-edit');
 }
 
-// Photos picked but not saved: the app's copies aren't needed any more.
-function dropUnsaved() {
-  draftPhotos.filter((ph) => ph.isNew).forEach((ph) => ph.file.discard?.());
+// Photos in the draft that were not saved: the app's copies aren't needed any
+// more. After a cancel, photos from the share menu keep waiting.
+function dropUnsaved(cancelled = false) {
+  draftPhotos.filter((ph) => ph.isNew)
+    .forEach((ph) => (cancelled && !ph.removed ? ph.file.release?.() : ph.file.discard?.()));
 }
 
 // Shared by both "add photos" buttons.
@@ -373,7 +375,7 @@ function initEditor() {
   } });
   $('#btn-edit-save').addEventListener('click', saveDraft);
   $('#btn-edit-delete').addEventListener('click', deleteDraft);
-  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(); closeSheet('#sheet-edit'); });
+  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(true); closeSheet('#sheet-edit'); });
 }
 
 /* ---------------- adding places ---------------- */
@@ -478,7 +480,15 @@ function endPickMode() {
   document.body.classList.remove('picking');
 }
 
-async function addFromPhotos(files) {
+// Opens the editor of an existing place with these photos added.
+export async function addPhotosToPlace(id, files) {
+  const place = await store.getPlace(id);
+  if (!place) return;
+  const [photos, recs] = [await store.photosFor(id), await addFilesToDraft(files)];
+  openEditor(place, photos, recs);
+}
+
+export async function addFromPhotos(files) {
   endPickMode();
   const recs = await addFilesToDraft(files);
   if (!recs.length) return;

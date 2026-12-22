@@ -411,7 +411,8 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 
 #edit-where { margin: -8px 0 12px; font-size: 14px; }
 #seg-status { margin-bottom: 16px; }
-.field textarea {
+.field textarea,
+.field select {
   font: inherit;
   font-size: 16px;
   padding: 10px 12px;

@@ -62,6 +62,7 @@ the new version.
 | `js/store.js` | IndexedDB: places and photos (the only storage module); in the installed app original photos are files |
 | `js/files.js` | Installed app only: photo files, photo picker, share sheet, map file (native `DiaryFiles` plugin) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
+| `js/shared.js` | Installed app only: what to do with photos sent from the share menu |
 | `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding |
@@ -71,6 +72,7 @@ the new version.
 | `js/native.js` | What differs in the iOS app (site URLs, native plugins) |
 | `js/debuglog.js` | Error log shown in Settings › Diagnostics |
 | `ios/`, `capacitor.config.json` | iOS app (Capacitor); `ios/App/App/DiaryFilesPlugin.swift` is the app's own plugin |
+| `ios/App/Share/`, `ios/App/Shared/` | "Cestovník" in the iPhone's share menu, and the inbox it shares with the app |
 | `ios/ci/selftest.js` | Test run inside the app in the simulator by CI |
 | `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
 | `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |

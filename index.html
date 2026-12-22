@@ -193,6 +193,22 @@
     </div>
   </div>
 
+  <!-- Photos sent from the share menu (installed app) -->
+  <div id="sheet-shared" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 id="shared-title"></h2>
+      <div id="shared-photos" class="photo-grid"></div>
+      <button id="btn-shared-new" class="btn-primary" data-i18n="shared_new">Nové místo</button>
+      <button id="btn-shared-split" class="btn-secondary hidden"></button>
+      <label id="shared-existing" class="field">
+        <span data-i18n="shared_existing">Nebo přidat k místu, které už máš</span>
+        <select id="shared-place"></select>
+      </label>
+      <button id="btn-shared-later" class="btn-close" data-i18n="shared_later">Později</button>
+      <button id="btn-shared-discard" class="btn-danger" data-i18n="shared_discard">Nepřidávat</button>
+    </div>
+  </div>
+
   <!-- Bulk import review -->
   <div id="sheet-bulk" class="sheet sheet-tall hidden" role="dialog">
     <div class="sheet-card">
