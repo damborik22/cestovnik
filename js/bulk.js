@@ -7,7 +7,7 @@ import * as store from './store.js';
 import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
 import { reverseGeocode } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
-import { allTrips, matchTrip } from './trips.js';
+import { allTrips, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, newVisit, visitFields, visitOfPhoto } from './visits.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -184,12 +184,14 @@ export async function startBulk(files) {
   picked = files;
   groups = [];
   $('#bulk-list').innerHTML = '';
-  $('#bulk-trip').value = '';
   $('#bulk-summary').textContent = t('bulk_reading', 0, files.length);
   $('#bulk-progress').classList.add('hidden');
   $('#btn-bulk-import').disabled = true;
   document.querySelectorAll('.sheet').forEach((s) => s.classList.add('hidden'));
   $('#sheet-bulk').classList.remove('hidden');
+  // filled once, so a choice made while the photos are being read stays
+  fillTripMenu($('#bulk-trip'), $('#bulk-trip-new'), allTrips(await store.allPlaces()).map((x) => x.name));
+  if (mySeq !== seq) return;
   const withPos = [];
   let noPos = 0;
   for (let i = 0; i < files.length; i++) {
@@ -203,7 +205,6 @@ export async function startBulk(files) {
   const existing = await store.allPlaces();
   const savedPhotos = await store.allPhotos();
   if (mySeq !== seq) return;
-  $('#bulk-trips').replaceChildren(...allTrips(existing).map((x) => new Option('', x.name)));
   for (const g of groups) {
     matchExisting(g, existing, savedPhotos);
     if (!g.missing.length) g.on = false; // everything is saved already
@@ -246,7 +247,7 @@ async function runImport() {
     bar.querySelector('span').textContent = t('bulk_progress', todo.filter((g) => g.done).length, todo.length);
   };
   try {
-    const trip = matchTrip(await store.allPlaces(), $('#bulk-trip').value) || null;
+    const trip = chosenTrip($('#bulk-trip'), $('#bulk-trip-new'), await store.allPlaces());
     for (const g of todo) {
       if (cancelled) break;
       if (!g.geo && !g.target) g.geo = await reverseGeocode(g.lat, g.lon);
@@ -352,6 +353,7 @@ export function initBulk(theBanner, done) {
     onProgress: (n, total) => banner(total ? t('picking_photos', n, total) : null),
     onFailed: (n) => banner(t('pick_failed', n), 6000),
   });
+  initTripMenu($('#bulk-trip'), $('#bulk-trip-new'));
   $('#btn-bulk-all').addEventListener('click', () => { groups.forEach((g) => { if (!g.done && g.missing.length) g.on = true; }); renderList(); });
   $('#btn-bulk-none').addEventListener('click', () => { groups.forEach((g) => { g.on = false; }); renderList(); });
   $('#btn-bulk-import').addEventListener('click', runImport);
