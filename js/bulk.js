@@ -216,6 +216,7 @@ export async function startBulk(files) {
 
 // Puts a place that already exists into the trip; no name leaves it as it is.
 async function joinTrip(g, trip) {
+  if (g.place.status === 'wish') return;
   const visits = visitsOf(g.place);
   const id = g.target ? g.visitId : visits[0].id;
   if ((!trip && g.target) || !visits.some((v) => v.id === id && v.trip !== trip)) return;

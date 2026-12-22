@@ -13,6 +13,12 @@ export const GAP_DAYS = 1; // days in a row are one visit, a longer break means 
 const text = (v) => (typeof v === 'string' ? v : '');
 
 export function visitsOf(p) {
+  if (p.status === 'wish') return [{ id: FIRST, date: null, trip: null, note: '' }]; // not visited yet
+  return storedVisits(p);
+}
+
+// Also what a place holds from the time before it was marked as "want to visit".
+export function storedVisits(p) {
   const visits = (Array.isArray(p.visits) ? p.visits : []).filter((v) => v && typeof v === 'object')
     .map((v) => ({ id: text(v.id) || FIRST, date: text(v.date) || null, trip: text(v.trip) || null, note: text(v.note) }));
   if (visits.length > 1) return visits;

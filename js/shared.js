@@ -73,7 +73,7 @@ async function show() {
   const group = (label, list) => {
     const g = document.createElement('optgroup');
     g.label = label;
-    g.append(...list.map((p) => new Option([p.name || t('unnamed'), p.date].filter(Boolean).join(' · '), p.id)));
+    g.append(...list.map((p) => new Option([p.name || t('unnamed'), p.status === 'wish' ? null : p.date].filter(Boolean).join(' · '), p.id)));
     return g;
   };
   $('#shared-place').replaceChildren(new Option(t('shared_choose'), ''),
