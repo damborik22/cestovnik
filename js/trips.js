@@ -8,7 +8,7 @@ export const cleanTrip = (name) => String(name || '').normalize('NFC').replace(/
 
 // Every visit of every place: [{ key, place, visit }]
 export function allVisits(places) {
-  return places.flatMap((place) => visitsOf(place)
+  return places.filter((p) => p.status !== 'wish').flatMap((place) => visitsOf(place)
     .map((visit) => ({ key: `${place.id}|${visit.id}`, place, visit })));
 }
 

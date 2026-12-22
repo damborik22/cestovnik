@@ -12,7 +12,7 @@ import { initShared } from './shared.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.11.1';
+export const APP_VERSION = '0.11.2';
 
 const $ = (sel) => document.querySelector(sel);
 

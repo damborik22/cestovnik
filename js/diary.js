@@ -2,10 +2,10 @@
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
-import { reverseGeocode, searchPlaces } from './geo.js';
+import { reverseGeocode, searchPlaces, parseCoords } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip } from './trips.js';
-import { visitsOf, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
+import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
 import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
 
 /* global L */
@@ -21,12 +21,14 @@ let summary = new Map();    // placeId -> { thumb, count }
 const markers = new Map();  // placeId -> L.Marker
 let pinUrls = [];           // object URLs used by pins (revoked on refresh)
 let filter = 'all';
-// Categories switched off in the filter (ids, plus NONE for places without one).
+// What is switched off in the filter: categories (ids, plus NONE for places
+// without one) and the statuses ('_visited', '_wish').
 // Kept on the phone so the map looks the same next time.
 const NONE = '_none';
+const STATUSES = ['visited', 'wish'];
 let hiddenCats = new Set();
 try {
-  const ok = new Set([...CATEGORIES.map((c) => c.id), NONE]);
+  const ok = new Set([...CATEGORIES.map((c) => c.id), NONE, ...STATUSES.map((s) => `_${s}`)]);
   hiddenCats = new Set((JSON.parse(localStorage.getItem('hiddenCats') || '[]') || []).filter((id) => ok.has(id)));
 } catch { /* bad value: show everything */ }
 function saveHidden() { localStorage.setItem('hiddenCats', JSON.stringify([...hiddenCats])); }
@@ -38,7 +40,8 @@ function inCat(p) {
 
 // The trip shown on the map on its own, or null. It overrides the category filter.
 let tripOnMap = null;
-const onMap = (p) => (tripOnMap ? inTrip(p, tripOnMap) : inCat(p));
+const passes = (p) => inCat(p) && !hiddenCats.has(`_${p.status}`);
+const onMap = (p) => (tripOnMap ? inTrip(p, tripOnMap) : passes(p));
 
 /* ---------------- helpers ---------------- */
 
@@ -61,8 +64,9 @@ function fmtRange(from, to) {
 
 // "12 May 2024", or "3× (2023, 2024, 2025)" for a place visited more often.
 function visitDates(p) {
-  const n = visitsOf(p).length;
-  if (n < 2) return p.date ? fmtDate(p.date) : '';
+  const visits = visitsOf(p);
+  const n = visits.length;
+  if (n < 2) return visits[0].date ? fmtDate(visits[0].date) : '';
   const years = yearsOf(p).filter((y) => y !== 'none');
   return `${n}×${years.length ? ` (${years.join(', ')})` : ''}`;
 }
@@ -139,7 +143,7 @@ async function showPlace(id) {
   if (!p) return;
   if (!onMap(p)) {
     tripOnMap = null;
-    if (!inCat(p)) showCatsOf(p);
+    if (!passes(p)) unhide(p);
     await refresh();
   }
   const photos = await store.photosFor(id);
@@ -240,6 +244,7 @@ let draft = null;          // place being edited
 let draftPhotos = [];      // [{ id, thumb, takenAt, file?, meta?, isNew, removed }]
 let draftCats = [];        // category ids, main one first
 let draftVisits = [];      // [{ id, date, trip, note }]
+let autoDated = false;     // the date is today only because the place was just marked as visited
 let draftVisit = null;     // the one of them the fields and photos are showing
 let draftUrls = [];
 let saving = false;
@@ -258,7 +263,7 @@ function renderDraftPhotos() {
   const grid = $('#edit-photos');
   const cover = coverId();
   const several = draftPhotos.filter((ph) => !ph.removed).length > 1;
-  const here = (ph) => visitOfPhoto(ph, draftVisits) === draftVisit;
+  const here = (ph) => isWish() || visitOfPhoto(ph, draftVisits) === draftVisit;
   $('#edit-cover-hint').classList.toggle('hidden', !several);
   grid.innerHTML = draftPhotos.map((ph, i) => ph.removed || !here(ph) ? '' : `
     <div class="ph"><img src="${tracked(draftUrls, ph.thumb)}" alt="">
@@ -320,12 +325,16 @@ function keepVisitFields() {
   draftVisit.trip = (newTripChosen() ? matchTrip([...places, { visits: draftVisits }], $('#edit-trip-new').value) : $('#edit-trip').value) || null;
 }
 
+const isWish = () => $('#seg-status button.active')?.dataset.status === 'wish';
+
 function renderVisitChips() {
-  const several = draftVisits.length > 1;
-  const wish = $('#seg-status button.active')?.dataset.status === 'wish';
+  const wish = isWish(); // a place not visited yet has no visits, dates or trips
+  const several = draftVisits.length > 1 && !wish;
+  $('#edit-date-field').classList.toggle('hidden', wish);
+  $('#edit-trip-field').classList.toggle('hidden', wish);
   $('#edit-visits').innerHTML = (several ? sortVisits(draftVisits).map((v) => `
     <button type="button" class="cat-chip${v === draftVisit ? ' on' : ''}" data-id="${esc(v.id)}" style="--c:var(--brand)">${v.date ? esc(fmtDate(v.date)) : t('year_none')}</button>`).join('') : '')
-    + (wish && !several ? '' : `<button type="button" class="cat-chip add-visit" style="--c:var(--brand)">${t('visit_add')}</button>`);
+    + (wish ? '' : `<button type="button" class="cat-chip add-visit" style="--c:var(--brand)">${t('visit_add')}</button>`);
   $('#edit-visits').querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
     keepVisitFields();
     showDraftVisit(draftVisits.find((v) => v.id === b.dataset.id));
@@ -336,7 +345,7 @@ function renderVisitChips() {
     draftVisits.push(v);
     showDraftVisit(v);
   });
-  $('#edit-visit-note-field').classList.toggle('hidden', !several && !draftVisit.note);
+  $('#edit-visit-note-field').classList.toggle('hidden', wish || (!several && !draftVisit.note));
   $('#btn-visit-remove').classList.toggle('hidden', !several);
 }
 
@@ -356,8 +365,8 @@ function placeNewPhotos(recs) {
   const before = draftVisits.length;
   const untouched = !draft.id && before === 1 && !draftPhotos.some((ph) => !ph.removed);
   // a new place is dated today until its first photos say otherwise
-  if (untouched && draftVisit.date === today() && recs.some((r) => r.meta.takenAt)) draftVisit.date = null;
-  const split = $('#seg-status button.active')?.dataset.status !== 'wish';
+  if ((untouched || autoDated) && draftVisit.date === today() && recs.some((r) => r.meta.takenAt)) draftVisit.date = null;
+  const split = !isWish();
   const daysFrom = (v, day) => Math.min(...[v.date, ...draftPhotos
     .filter((ph) => !ph.removed && ph.takenAt && visitOfPhoto(ph, draftVisits) === v).map((ph) => ph.takenAt)]
     .filter(Boolean).map((d) => daysApart(d, day)));
@@ -402,6 +411,7 @@ function stagedEntry(rec) {
 function openEditor(place, photos = [], staged = []) {
   if (moving) return;
   draft = { ...place };
+  autoDated = false;
   draftPhotos = [
     ...photos.map((ph) => ({ id: ph.id, visitId: ph.visitId, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
   ];
@@ -412,7 +422,7 @@ function openEditor(place, photos = [], staged = []) {
   setStatusSeg(draft.status || 'visited');
   draftCats = (draft.categories || []).filter((id) => category(id));
   renderDraftCats();
-  draftVisits = visitsOf(draft).map((v) => ({ ...v }));
+  draftVisits = (draft.status === 'wish' && storedVisits(draft).length < 2 ? [{ ...storedVisits(draft)[0], date: null, trip: null }] : storedVisits(draft)).map((v) => ({ ...v }));
   draftVisit = sortVisits(draftVisits).filter((v) => v.date).pop() || draftVisits[0]; // the latest
   showDraftVisit(staged.length ? placeNewPhotos(staged) : draftVisit);
   $('#btn-edit-delete').classList.toggle('hidden', !place.id);
@@ -452,6 +462,8 @@ async function saveDraft() {
     // a visit that was added but left empty is not kept
     const used = draftVisits.filter((v) => v === draftVisits[0] || v.date || v.trip || v.note
       || draftPhotos.some((ph) => !ph.removed && ph.visitId === v.id));
+    // "want to visit" has no date or trip; several past visits are only hidden
+    if (status === 'wish' && used.length === 1) Object.assign(used[0], { date: null, trip: null });
     const saved = await store.savePlace({
       ...draft,
       name: $('#edit-name').value.trim(),
@@ -478,7 +490,7 @@ async function saveDraft() {
     }
     dropUnsaved();
     closeSheet('#sheet-edit');
-    if (!tripOnMap && !inCat({ categories: draftCats })) showCatsOf({ categories: draftCats }); // else the saved place would vanish
+    if (!tripOnMap && !passes(saved)) unhide(saved); // else the saved place would vanish
     await refresh();
     await showPlace(saved.id);
     if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
@@ -508,7 +520,17 @@ async function deleteDraft() {
 
 function initEditor() {
   document.querySelectorAll('#seg-status button').forEach((b) => {
-    b.addEventListener('click', () => { setStatusSeg(b.dataset.status); keepVisitFields(); renderVisitChips(); });
+    b.addEventListener('click', () => {
+      const wasWish = isWish();
+      setStatusSeg(b.dataset.status);
+      if (wasWish && !isWish() && !$('#edit-date').value && draftVisits.length === 1) {
+        $('#edit-date').value = today();
+        autoDated = true;
+      }
+      keepVisitFields();
+      renderVisitChips();
+      renderDraftPhotos();
+    });
   });
   initPhotoInput($('#edit-photo-input'), { ...picking, onPicked: async (files) => {
     const recs = await addFilesToDraft(files);
@@ -520,7 +542,12 @@ function initEditor() {
     $('#edit-trip-new').classList.toggle('hidden', !newTripChosen());
     if (newTripChosen()) $('#edit-trip-new').focus();
   });
-  $('#edit-date').addEventListener('change', () => { keepVisitFields(); renderVisitChips(); renderDraftPhotos(); });
+  $('#edit-date').addEventListener('change', () => {
+    autoDated = false;
+    keepVisitFields();
+    renderVisitChips();
+    renderDraftPhotos();
+  });
   $('#btn-visit-remove').addEventListener('click', () => {
     if (!window.confirm(t('visit_confirm_remove'))) return;
     draftVisits = draftVisits.filter((v) => v !== draftVisit);
@@ -770,9 +797,9 @@ function renderList() {
   listUrls.forEach((u) => URL.revokeObjectURL(u));
   listUrls = [];
   const tripsTab = filter === 'trips';
-  const off = tripsTab ? 0 : hiddenCats.size; // trips always show all their places
+  // trips always show all their places; the other tabs choose the status themselves
+  const off = !tripsTab && [...hiddenCats].some((id) => filter === 'all' || !STATUSES.includes(id.slice(1)));
   $('#list-filter-note').classList.toggle('hidden', !off);
-  $('#list-filter-note span').textContent = t('filter_note', off);
   $('#list-filters').classList.toggle('hidden', !places.length);
   $('#btn-trip-new').classList.toggle('hidden', !tripsTab || !places.length);
   const rows = tripsTab
@@ -781,7 +808,7 @@ function renderList() {
       years: trip.stops.map((x) => (x.visit.date || '').slice(0, 4) || 'none'),
       regions: trip.stops.map((x) => regionGroup(x.place)),
     }))
-    : places.filter((p) => (filter === 'all' || p.status === filter) && inCat(p))
+    : places.filter((p) => (filter === 'all' ? passes(p) : p.status === filter && inCat(p)))
       .map((p) => ({ p, years: yearsOf(p), regions: [regionGroup(p)] }));
   // each menu counts what the other one lets through
   renderRegionMenu(rows.filter(inYear));
@@ -930,7 +957,8 @@ function initTrips() {
 }
 
 // Filter sheet: switch categories on and off (map and list).
-function showCatsOf(p) {
+function unhide(p) {
+  hiddenCats.delete(`_${p.status}`);
   const ids = (p.categories || []).filter((id) => category(id));
   (ids.length ? ids : [NONE]).forEach((id) => hiddenCats.delete(id));
   saveHidden();
@@ -939,17 +967,22 @@ function showCatsOf(p) {
 function renderFilter() {
   const counts = new Map();
   places.forEach((p) => {
+    counts.set(`_${p.status}`, (counts.get(`_${p.status}`) || 0) + 1);
+    if (hiddenCats.has(`_${p.status}`)) return; // categories count what can be shown
     const ids = (p.categories || []).filter((id) => category(id));
     (ids.length ? ids : [NONE]).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
   });
   const rows = [...CATEGORIES.map((c) => ({ id: c.id, icon: c.icon, color: c.color, label: catLabel(c) })),
     { id: NONE, icon: '●', color: '#1e6fd9', label: t('no_category') }];
+  const statusRows = [{ id: '_visited', icon: '●', color: '#1e6fd9', label: t('status_visited') },
+    { id: '_wish', icon: '★', color: '#2e9e4f', label: t('status_wish') }];
   const el = $('#filter-list');
-  el.innerHTML = rows.map((r) => `
+  const row = (r) => `
     <button type="button" class="filter-row${hiddenCats.has(r.id) ? '' : ' on'}" data-id="${r.id}" style="--c:${r.color}">
       <i class="f-dot"></i><span class="f-label">${r.icon} ${esc(r.label)}</span>
       <small>${counts.get(r.id) || 0}</small><span class="switch"></span>
-    </button>`).join('');
+    </button>`;
+  el.innerHTML = `${statusRows.map(row).join('')}<h3>${t('categories')}</h3>${rows.map(row).join('')}`;
   el.querySelectorAll('.filter-row').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.id;
     if (hiddenCats.has(id)) hiddenCats.delete(id); else hiddenCats.add(id);
@@ -982,7 +1015,9 @@ async function runSearch(q) {
   const mine = places.filter((p) => (p.name || '').toLowerCase().includes(ql)).slice(0, 5);
   let remote = [];
   let error = null;
-  try { remote = await searchPlaces(q); } catch (e) { error = e.message; }
+  const at = parseCoords(q); // needs no key and no signal
+  if (at) remote = [{ ...at, name: `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`, sub: t('coordinates'), coords: true }];
+  else try { remote = await searchPlaces(q, map.getZoom() >= 9 ? map.getCenter().wrap() : null); } catch (e) { error = e.message; }
   if (seq !== searchSeq) return; // a newer search is running
   const rows = [
     ...mine.map((p) => ({ kind: 'mine', p })),
@@ -996,7 +1031,7 @@ async function runSearch(q) {
           <span><b>${esc(row.p.name)}</b><small>${t('my_place')}</small></span></li>`
       : `<li data-i="${i}"><span class="sr-icon">⌕</span>
           <span><b>${esc(row.r.name)}</b><small>${esc(row.r.sub)}</small></span></li>`).join('')
-      + (remote.length ? '<li class="mapy-credit"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com"></li>' : '');
+      + (remote.length && !at ? '<li class="mapy-credit"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com"></li>' : '');
   }
   ul.classList.remove('hidden');
   ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
@@ -1028,7 +1063,7 @@ function showSearchResult(r) {
       resultMarker.remove();
       resultMarker = null;
       newPlaceAt(r.lat, r.lon, {
-        name: r.name,
+        name: r.coords ? '' : r.name, // the map fills in a name
         status: b.dataset.status,
         date: b.dataset.status === 'wish' ? null : today(),
         municipality: r.municipality || null,
@@ -1042,6 +1077,8 @@ function showSearchResult(r) {
 }
 
 function clearSearch() {
+  searchSeq++; // an answer still on its way must not reopen the list
+  clearTimeout(searchTimer);
   $('#search-input').value = '';
   $('#search-input').blur();
   $('#search-results').classList.add('hidden');
@@ -1054,7 +1091,7 @@ function initSearch() {
     const q = input.value.trim();
     $('#search-clear').classList.toggle('hidden', !input.value);
     clearTimeout(searchTimer);
-    if (q.length < 2) { $('#search-results').classList.add('hidden'); return; }
+    if (q.length < 2) { searchSeq++; $('#search-results').classList.add('hidden'); return; }
     searchTimer = setTimeout(() => runSearch(q), 350);
   });
   input.addEventListener('keydown', (e) => {
@@ -1078,7 +1115,10 @@ export async function initDiary(theMap, theBanner) {
   $('#btn-filter').addEventListener('click', openFilter);
   $('#btn-filter-all').addEventListener('click', () => { hiddenCats.clear(); saveHidden(); refresh(); });
   $('#btn-filter-none').addEventListener('click', () => {
-    hiddenCats = new Set([...CATEGORIES.map((c) => c.id), NONE]); saveHidden(); refresh();
+    CATEGORIES.forEach((c) => hiddenCats.add(c.id));
+    hiddenCats.add(NONE);
+    saveHidden();
+    refresh();
   });
   $('#list-filter-note button').addEventListener('click', () => { toggleList(false); openFilter(); });
   $('#btn-edit-move').addEventListener('click', startMove);
@@ -1188,7 +1228,13 @@ export async function checkPhotos(onProgress) {
   return r;
 }
 
-export function reload() {
+// After an import the new places must not stay hidden by the filter.
+export function reload(imported) {
+  if (imported === true) {
+    tripOnMap = null;
+    unhide({ status: 'visited', categories: CATEGORIES.map((c) => c.id) });
+    unhide({ status: 'visited' });
+  }
   return refresh();
 }
 

@@ -1,13 +1,14 @@
 // Bulk import of old trips: read the position and date of many photos,
 // group photos taken close together on the same day into places, let the
-// user review the list, then create the places (with some or all photos).
+// user review the list, then create the places with their photos. Importing the
+// same photos again adds only the ones that are not in the diary yet.
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
 import { reverseGeocode } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
 import { allTrips, matchTrip } from './trips.js';
-import { newVisit, visitFields } from './visits.js';
+import { visitsOf, newVisit, visitFields, visitOfPhoto } from './visits.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
@@ -19,7 +20,6 @@ const DUPLICATE_M = 300;     // an existing place this close (same day) means "a
 let banner;
 let onDone;
 let groups = [];
-let keep = '3';      // photos kept per place: '0' | '1' | '3' | 'all'
 let busy = false;
 let cancelled = false;
 let seq = 0;
@@ -68,23 +68,60 @@ export function groupPhotos(photos) {
   return out;
 }
 
-// n photos spread over the day, always including the first
-function pick(photos, n) {
-  if (n >= photos.length) return photos;
-  if (n <= 0) return [];
-  if (n === 1) return [photos[0]];
-  const step = (photos.length - 1) / (n - 1);
-  return [...new Set(Array.from({ length: n }, (_, i) => photos[Math.round(i * step)]))];
+// Same moment and same file name: the photo is already saved. The time alone
+// isn't enough, a burst has several photos in one second. Size decides only
+// when a name is missing or says nothing; two files can be equally large.
+const baseName = (n) => String(n || '').replace(/\.[^.]*$/, '').toLowerCase().replace(/^(photo|image)$/, '');
+function samePhoto(saved, ph) {
+  if ((saved.takenAt || null) !== (ph.takenAt || null)) return false;
+  const [a, b] = [baseName(saved.name), baseName(ph.file.name)];
+  const sameSize = !!saved.size && saved.size === ph.file.size;
+  if (a && b) return a === b && (!!ph.takenAt || sameSize);
+  return !!ph.takenAt && sameSize;
 }
 
-const keepCount = () => (keep === 'all' ? Infinity : Number(keep));
+// Leaves out photos that are in the diary and finds the place the others belong
+// to: the one that has photos of this group, or one here with a visit that day.
+function matchExisting(g, places, savedPhotos) {
+  const matches = [];
+  const free = savedPhotos.filter((x) => (x.takenAt?.slice(0, 10) || null) === g.day);
+  // the same photo can wait in the share inbox twice
+  const seen = new Set();
+  g.photos = g.photos.filter((ph) => {
+    const key = [ph.takenAt, baseName(ph.file.name), ph.file.size].join('|');
+    return !ph.file.size || (!seen.has(key) && seen.add(key));
+  });
+  g.missing = g.photos.filter((ph) => {
+    const i = free.findIndex((x) => samePhoto(x, ph));
+    if (i < 0) return true;
+    matches.push(...free.splice(i, 1)); // each saved photo counts once
+    return false;
+  });
+  const votes = new Map();
+  matches.forEach((x) => votes.set(x.placeId, (votes.get(x.placeId) || 0) + 1));
+  const [best] = [...votes].sort((a, b) => b[1] - a[1]);
+  g.target = (best && places.find((p) => p.id === best[0]))
+    || places.filter((p) => p.status === 'visited' && g.day && visitsOf(p).some((v) => v.date === g.day) && metres(p, g) < DUPLICATE_M)
+      .sort((a, b) => metres(a, g) - metres(b, g))[0] || null;
+  if (!g.target) return;
+  const visits = visitsOf(g.target);
+  const photo = matches.find((x) => x.placeId === g.target.id);
+  g.visitId = (photo ? visitOfPhoto(photo, visits) : visits.find((v) => v.date === g.day)).id;
+  g.name = g.target.name;
+  g.nameEdited = true;
+}
 
 function renderSize() {
   const sel = groups.filter((g) => g.on);
-  const bytes = sel.reduce((sum, g) => sum + pick(g.photos, keepCount()).reduce((s, p) => s + (p.file.size || 0), 0), 0);
+  const bytes = sel.reduce((sum, g) => sum + g.missing.reduce((s, p) => s + (p.file.size || 0), 0), 0);
   $('#bulk-size').textContent = t('bulk_size', sel.length, bytes && bytes < 1e6 ? '< 1' : (bytes / 1e6).toFixed(0));
   $('#btn-bulk-import').disabled = !sel.length || busy;
-  document.querySelectorAll('#seg-bulk-keep button').forEach((b) => b.classList.toggle('active', b.dataset.keep === keep));
+}
+
+function groupInfo(g) {
+  let state = '';
+  if (g.target) state = g.missing.length ? t('bulk_adds', g.missing.length) : t('bulk_complete');
+  return `${esc(fmtDay(g.day))} · 📷 ${g.photos.length}${g.where ? ` · ${esc(g.where)}` : ''}${state ? ` · <b class="bk-dupe">${esc(state)}</b>` : ''}`;
 }
 
 function renderList() {
@@ -95,16 +132,16 @@ function renderList() {
       <input type="checkbox" class="bk-on" ${g.on ? 'checked' : ''} aria-label="${esc(t('bulk_include'))}">
       <div class="bk-thumb">${g.thumbUrl ? `<img src="${g.thumbUrl}" alt="" loading="lazy" decoding="async">` : '📷'}</div>
       <div class="bk-main">
-        <input type="text" class="bk-name" value="${esc(g.name)}" placeholder="${esc(t('bulk_name_ph'))}">
-        <small>${esc(fmtDay(g.day))} · 📷 ${g.photos.length}${g.where ? ` · ${esc(g.where)}` : ''}${g.dupe ? ` · <b class="bk-dupe">${esc(t('bulk_dupe'))}</b>` : ''}</small>
-        <select class="bk-cat">${opts(g.cat)}</select>
+        <input type="text" class="bk-name" value="${esc(g.name)}" placeholder="${esc(t('bulk_name_ph'))}"${g.target ? ' readonly' : ''}>
+        <small>${groupInfo(g)}</small>
+        ${g.target ? '' : `<select class="bk-cat">${opts(g.cat)}</select>`}
       </div>
     </li>`).join('');
   $('#bulk-list').querySelectorAll('li').forEach((li) => {
     const g = groups[Number(li.dataset.i)];
     li.querySelector('.bk-on').addEventListener('change', (e) => { g.on = e.target.checked; li.classList.toggle('off', !g.on); renderSize(); });
     li.querySelector('.bk-name').addEventListener('input', (e) => { g.name = e.target.value; g.nameEdited = true; });
-    li.querySelector('.bk-cat').addEventListener('change', (e) => { g.cat = e.target.value || null; });
+    li.querySelector('.bk-cat')?.addEventListener('change', (e) => { g.cat = e.target.value || null; });
   });
   renderSize();
 }
@@ -116,7 +153,7 @@ function updateRow(i) {
   if (g.thumbUrl) li.querySelector('.bk-thumb').innerHTML = `<img src="${g.thumbUrl}" alt="" loading="lazy" decoding="async">`;
   const name = li.querySelector('.bk-name');
   if (!g.nameEdited && document.activeElement !== name) name.value = g.name;
-  li.querySelector('small').innerHTML = `${esc(fmtDay(g.day))} · 📷 ${g.photos.length}${g.where ? ` · ${esc(g.where)}` : ''}${g.dupe ? ` · <b class="bk-dupe">${esc(t('bulk_dupe'))}</b>` : ''}`;
+  li.querySelector('small').innerHTML = groupInfo(g);
 }
 
 // previews and place names, one group at a time, in the background
@@ -163,17 +200,27 @@ export async function startBulk(files) {
     if (i % 20 === 19) $('#bulk-summary').textContent = t('bulk_reading', i + 1, files.length);
   }
   groups = groupPhotos(withPos).map((g) => ({ ...g, on: true, name: '', cat: null }));
-  // already on the map (e.g. imported before): leave unticked
   const existing = await store.allPlaces();
+  const savedPhotos = await store.allPhotos();
+  if (mySeq !== seq) return;
   $('#bulk-trips').replaceChildren(...allTrips(existing).map((x) => new Option('', x.name)));
   for (const g of groups) {
-    g.dupe = existing.some((p) => p.status === 'visited' && p.date === g.day && metres(p, g) < DUPLICATE_M);
-    if (g.dupe) g.on = false;
+    matchExisting(g, existing, savedPhotos);
+    if (!g.missing.length) g.on = false; // everything is saved already
   }
   $('#bulk-summary').textContent = t('bulk_found', files.length, groups.length)
     + (noPos ? ' ' + t('bulk_no_pos', noPos) : '');
   renderList();
   enrich(mySeq);
+}
+
+// Puts a place that already exists into the trip; no name leaves it as it is.
+async function joinTrip(g, trip) {
+  if (g.place.status === 'wish') return;
+  const visits = visitsOf(g.place);
+  const id = g.target ? g.visitId : visits[0].id;
+  if ((!trip && g.target) || !visits.some((v) => v.id === id && v.trip !== trip)) return;
+  g.place = await store.savePlace({ ...g.place, ...visitFields(visits.map((v) => (v.id === id ? { ...v, trip } : v))) });
 }
 
 async function runImport() {
@@ -187,29 +234,32 @@ async function runImport() {
   renderSize();
   const bar = $('#bulk-progress');
   bar.classList.remove('hidden');
-  const n = keepCount();
-  const total = todo.reduce((s, g) => s + 1 + pick(g.photos, n).length, 0);
+  const total = todo.reduce((s, g) => s + 1 + g.missing.length, 0);
   let done = 0;
   let created = 0;
+  let added = 0;
   let failedPhotos = 0;
   let finished = false;
   const step = () => {
     done++;
     bar.querySelector('progress').value = done / total;
-    bar.querySelector('span').textContent = t('bulk_progress', created, todo.length);
+    bar.querySelector('span').textContent = t('bulk_progress', todo.filter((g) => g.done).length, todo.length);
   };
   try {
     const trip = matchTrip(await store.allPlaces(), $('#bulk-trip').value) || null;
     for (const g of todo) {
       if (cancelled) break;
-      if (!g.geo) g.geo = await reverseGeocode(g.lat, g.lon);
+      if (!g.geo && !g.target) g.geo = await reverseGeocode(g.lat, g.lon);
       const geo = g.geo || {};
       if (!g.nameEdited && !g.name && geo.name) g.name = geo.name;
-      const chosen = pick(g.photos, n);
+      const chosen = g.missing;
       // a retry after a failure continues the same place instead of creating another
-      if (g.place && g.place.visits[0].trip !== trip) {
-        g.place = await store.savePlace({ ...g.place, visits: [{ ...g.place.visits[0], trip }] });
+      if (g.target && !g.place) {
+        const cur = await store.getPlaceRaw(g.target.id); // may have changed since the list was made
+        if (cur && !cur.deletedAt) g.place = cur; else g.target = null;
       }
+      if (g.place) await joinTrip(g, trip);
+      const visitId = g.target && visitsOf(g.place).length > 1 ? g.visitId : null;
       const saved = g.place || await store.savePlace({
         lat: Math.round(g.lat * 1e6) / 1e6,
         lon: Math.round(g.lon * 1e6) / 1e6,
@@ -235,8 +285,9 @@ async function runImport() {
           try {
             const rec = ph.rec ??= await importPhoto(ph.file); // a retry keeps the same id
             // one original in memory at a time
-            await store.addPhoto({ ...rec.meta, placeId: saved.id }, await originalSource(ph.file));
+            await store.addPhoto({ ...rec.meta, placeId: saved.id, visitId }, await originalSource(ph.file));
             ph.saved = true;
+            added++;
             failed.delete(ph.file);
             if (!g.cover && rec.meta.thumb) g.cover = rec.meta.id;
           } catch (e) {
@@ -248,7 +299,7 @@ async function runImport() {
           step();
         }
       } finally {
-        if (g.cover && saved.coverPhotoId !== g.cover) {
+        if (g.cover && !g.target && saved.coverPhotoId !== g.cover) {
           g.place = await store.savePlace({ ...saved, coverPhotoId: g.cover });
         }
       }
@@ -256,13 +307,13 @@ async function runImport() {
       g.done = true;
       g.on = false;
     }
-    banner(t('bulk_done', created) + (failedPhotos ? ' ' + t('bulk_failed', failedPhotos) : ''), 6000);
+    banner(t('bulk_done', created, added) + (failedPhotos ? ' ' + t('bulk_failed', failedPhotos) : ''), 6000);
     finished = !cancelled;
     if (cancelled) renderList();
   } catch (e) {
     console.error(e);
     const full = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
-    banner((full ? t('storage_full') : t('save_failed', e.message || e)) + ' ' + t('bulk_done', created), 10000);
+    banner((full ? t('storage_full') : t('save_failed', e.message || e)) + ' ' + t('bulk_done', created, added), 10000);
     renderList();
     enrich(++seq);
   } finally {
@@ -270,7 +321,7 @@ async function runImport() {
     $('#btn-bulk-cancel').textContent = t('cancel');
     bar.classList.add('hidden');
     if (finished) close(true); else renderSize();
-    if (created) await onDone();
+    if (created || added || todo.some((g) => g.place)) await onDone(created + added > 0);
   }
 }
 
@@ -301,11 +352,7 @@ export function initBulk(theBanner, done) {
     onProgress: (n, total) => banner(total ? t('picking_photos', n, total) : null),
     onFailed: (n) => banner(t('pick_failed', n), 6000),
   });
-  document.querySelectorAll('#seg-bulk-keep button').forEach((b) => b.addEventListener('click', () => {
-    keep = b.dataset.keep;
-    renderSize();
-  }));
-  $('#btn-bulk-all').addEventListener('click', () => { groups.forEach((g) => { if (!g.done && !g.dupe) g.on = true; }); renderList(); });
+  $('#btn-bulk-all').addEventListener('click', () => { groups.forEach((g) => { if (!g.done && g.missing.length) g.on = true; }); renderList(); });
   $('#btn-bulk-none').addEventListener('click', () => { groups.forEach((g) => { g.on = false; }); renderList(); });
   $('#btn-bulk-import').addEventListener('click', runImport);
   $('#btn-bulk-cancel').addEventListener('click', () => close());

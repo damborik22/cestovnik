@@ -83,10 +83,10 @@
   <!-- Category filter -->
   <div id="sheet-filter" class="sheet hidden" role="dialog">
     <div class="sheet-card">
-      <h2 data-i18n="filter">Filtr kategorií</h2>
+      <h2 data-i18n="filter">Filtr míst</h2>
       <div id="filter-list"></div>
       <div class="row-actions">
-        <button id="btn-filter-none" class="btn-secondary" data-i18n="filter_none">Skrýt vše</button>
+        <button id="btn-filter-none" class="btn-secondary" data-i18n="filter_none">Skrýt kategorie</button>
         <button id="btn-filter-all" class="btn-secondary" data-i18n="filter_show_all">Zobrazit vše</button>
       </div>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
@@ -252,16 +252,7 @@
     <div class="sheet-card">
       <h2 data-i18n="bulk_title">Import starých výletů z fotek</h2>
       <p id="bulk-summary" class="muted"></p>
-      <div class="field">
-        <span data-i18n="bulk_keep">Fotky uložit u každého místa (v plné velikosti)</span>
-        <div class="seg" id="seg-bulk-keep">
-          <button data-keep="0" data-i18n="bulk_keep_0">Žádné</button>
-          <button data-keep="1">1</button>
-          <button data-keep="3">3</button>
-          <button data-keep="all" data-i18n="bulk_keep_all">Všechny</button>
-        </div>
-        <small id="bulk-size"></small>
-      </div>
+      <p id="bulk-size" class="muted"></p>
       <label class="field">
         <span data-i18n="bulk_trip">Spojit do výletu (nepovinné)</span>
         <input id="bulk-trip" type="text" list="bulk-trips" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
@@ -304,11 +295,11 @@
         <textarea id="edit-notes" rows="4"></textarea>
       </label>
       <div id="edit-visits" class="cat-chips visit-chips"></div>
-      <label class="field">
+      <label id="edit-date-field" class="field">
         <span data-i18n="date">Datum</span>
         <input id="edit-date" type="date">
       </label>
-      <div class="field">
+      <div id="edit-trip-field" class="field">
         <span data-i18n="trip">Výlet</span>
         <select id="edit-trip" data-i18n-title="trip" aria-label="Výlet"></select>
         <input id="edit-trip-new" class="hidden" type="text" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
@@ -350,7 +341,7 @@
         <select id="list-region" data-i18n-title="region_filter" aria-label="Kraj"></select>
       </div>
       <button id="btn-trip-new" class="btn-secondary hidden" data-i18n="trip_new_btn">+ Nový výlet</button>
-      <p id="list-filter-note" class="hidden"><span></span> <button type="button" class="btn-mini" data-i18n="filter_edit">Upravit filtr</button></p>
+      <p id="list-filter-note" class="hidden"><span data-i18n="filter_note">Filtr skrývá část míst.</span> <button type="button" class="btn-mini" data-i18n="filter_edit">Upravit filtr</button></p>
     </div>
     <ul id="list-ul"></ul>
   </div>
