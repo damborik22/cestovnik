@@ -24,17 +24,20 @@ function pos(item) {
   return { lat: p.lat ?? p.latitude, lon: p.lon ?? p.lng ?? p.longitude };
 }
 
-export async function searchPlaces(query) {
+// "suggest" is Mapy.com's search for text still being typed: it forgives typos
+// and missing accents. near ({ lat, lng }) puts closer results first.
+export async function searchPlaces(query, near = null) {
   const key = settings.mapyKey;
   if (!key) throw new Error('no-key');
-  const url = `${API}/geocode?query=${encodeURIComponent(query)}&lang=${getLang()}&limit=8`
+  const url = `${API}/suggest?query=${encodeURIComponent(query.slice(0, 150))}&lang=${getLang()}&limit=12`
+    + (near ? `&preferNear=${near.lng.toFixed(3)},${near.lat.toFixed(3)}` : '')
     + `&apikey=${encodeURIComponent(key)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return (data.items || []).map((it) => ({
     name: it.name || it.label || '?',
-    sub: it.location || '',
+    sub: [it.name && it.label, it.location].filter(Boolean).join(' · '),
     ...pos(it),
     ...regional(it),
   })).filter((i) => i.lat != null && i.lon != null);

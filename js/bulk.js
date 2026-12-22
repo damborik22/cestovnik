@@ -321,7 +321,7 @@ async function runImport() {
     $('#btn-bulk-cancel').textContent = t('cancel');
     bar.classList.add('hidden');
     if (finished) close(true); else renderSize();
-    if (created || added || todo.some((g) => g.place)) await onDone();
+    if (created || added || todo.some((g) => g.place)) await onDone(created + added > 0);
   }
 }
 
