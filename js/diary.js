@@ -2,7 +2,7 @@
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
-import { reverseGeocode, searchPlaces, parseCoords, metres } from './geo.js';
+import { reverseGeocode, searchPlaces, parseCoords, metres, NEAR_M } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
@@ -83,6 +83,7 @@ function regionLine(p) {
 }
 
 function openSheet(id) {
+  if (id !== '#sheet-near' && nearDone) answerNear(null); // the question is no longer on screen
   document.querySelectorAll('.sheet').forEach((s) => s.classList.add('hidden'));
   $(id).classList.remove('hidden');
 }
@@ -413,6 +414,32 @@ function showDraftVisit(v) {
   renderDraftPhotos();
 }
 
+// Adds a visit to the draft. Photos already in the place stay where they are.
+function startVisit(day) {
+  const owners = draftPhotos.map((ph) => visitOfPhoto(ph, draftVisits));
+  const v = newVisit(day);
+  draftVisits.push(v);
+  draftPhotos.forEach((ph, i) => {
+    if (visitOfPhoto(ph, draftVisits) !== owners[i]) { ph.visitId = owners[i].id; ph.pinned = true; }
+  });
+  return v;
+}
+
+// Days between a day and a visit, which covers its date and those of its photos.
+const daysFrom = (v, day) => Math.min(...[v.date, ...draftPhotos
+  .filter((ph) => !ph.removed && ph.takenAt && visitOfPhoto(ph, draftVisits) === v).map((ph) => ph.takenAt)]
+  .filter(Boolean).map((d) => daysApart(d, day)));
+
+// The visit of that day in the draft; a new one if there is none.
+function visitOn(day) {
+  const [v] = [...draftVisits].sort((a, b) => daysFrom(a, day) - daysFrom(b, day));
+  if (daysFrom(v, day) <= GAP_DAYS) return v;
+  const empty = draftVisits.length === 1 && !v.date && !v.trip && !v.note && !draftPhotos.length;
+  if (!empty) return startVisit(day);
+  v.date = day;
+  return v;
+}
+
 // Gives new photos to visits by the day they were taken: the one being edited
 // if it fits, else the closest one, else a new visit is started. A visit covers
 // its date and the days of its photos, so a longer stay remains one visit.
@@ -422,19 +449,6 @@ function placeNewPhotos(recs) {
   // a new place is dated today until its first photos say otherwise
   if ((untouched || autoDated) && draftVisit.date === today() && recs.some((r) => r.meta.takenAt)) draftVisit.date = null;
   const split = !isWish();
-  const daysFrom = (v, day) => Math.min(...[v.date, ...draftPhotos
-    .filter((ph) => !ph.removed && ph.takenAt && visitOfPhoto(ph, draftVisits) === v).map((ph) => ph.takenAt)]
-    .filter(Boolean).map((d) => daysApart(d, day)));
-  // photos already in the place stay where they are when a visit is added
-  const startVisit = (day) => {
-    const owners = draftPhotos.map((ph) => visitOfPhoto(ph, draftVisits));
-    const v = newVisit(day);
-    draftVisits.push(v);
-    draftPhotos.forEach((ph, i) => {
-      if (visitOfPhoto(ph, draftVisits) !== owners[i]) { ph.visitId = owners[i].id; ph.pinned = true; }
-    });
-    return v;
-  };
   let last = draftVisit;
   [...recs].sort((a, b) => (a.meta.takenAt || '~').localeCompare(b.meta.takenAt || '~')).forEach((rec) => {
     const day = rec.meta.takenAt?.slice(0, 10);
@@ -463,7 +477,8 @@ function stagedEntry(rec) {
   return { id: rec.meta.id, thumb: rec.meta.thumb, takenAt: rec.meta.takenAt, file: rec.file, meta: rec.meta, isNew: true, removed: false };
 }
 
-function openEditor(place, photos = [], staged = []) {
+// staged: photos to add; day: a day to add a visit for when there are none.
+function openEditor(place, photos = [], staged = [], day = null) {
   if (moving) return;
   draft = { ...place };
   autoDated = false;
@@ -479,7 +494,7 @@ function openEditor(place, photos = [], staged = []) {
   renderDraftCats();
   draftVisits = (draft.status === 'wish' && storedVisits(draft).length < 2 ? [{ ...storedVisits(draft)[0], date: null, trip: null }] : storedVisits(draft)).map((v) => ({ ...v }));
   draftVisit = sortVisits(draftVisits).filter((v) => v.date).pop() || draftVisits[0]; // the latest
-  showDraftVisit(staged.length ? placeNewPhotos(staged) : draftVisit);
+  showDraftVisit(staged.length ? placeNewPhotos(staged) : (day ? visitOn(day) : draftVisit));
   $('#btn-edit-delete').classList.toggle('hidden', !place.id);
   openSheet('#sheet-edit');
 }
@@ -612,8 +627,40 @@ function initEditor() {
 
 /* ---------------- adding places ---------------- */
 
+// Asks whether it is one of the places close by: resolves to that place, 'new'
+// or null (cancelled).
+let nearDone = null;
+let nearUrls = [];
+function askNear(near) {
+  answerNear(null);
+  $('#near-list').innerHTML = near.map(({ p, d }) => placeRow(p, nearUrls, `<span class="li-count">${fmtDistance(d)}</span>`)).join('');
+  $('#near-list').querySelectorAll('li').forEach((li, i) => li.addEventListener('click', () => answerNear(near[i].p)));
+  openSheet('#sheet-near');
+  return new Promise((resolve) => { nearDone = resolve; });
+}
+function answerNear(answer) {
+  closeSheet('#sheet-near');
+  nearUrls.forEach((u) => URL.revokeObjectURL(u));
+  nearUrls = [];
+  nearDone?.(answer);
+  nearDone = null;
+}
+
+// Everything that adds a place goes through here.
 async function newPlaceAt(lat, lon, extra = {}, staged = []) {
   if (moving) return;
+  const near = places.map((p) => ({ p, d: metres(p, { lat, lon }) })).filter((x) => x.d < NEAR_M)
+    .sort((a, b) => a.d - b.d).slice(0, 5);
+  const answer = near.length ? await askNear(near) : 'new';
+  if (!answer) { staged.forEach((r) => r.file.release?.()); return; }
+  if (answer !== 'new') {
+    const cur = await store.getPlace(answer.id);
+    // "want to visit" has nothing to add to a place that is already there
+    if (cur && extra.status === 'wish') showPlace(cur.id);
+    else if (cur) openEditor({ ...cur, status: 'visited' }, await store.photosFor(cur.id), staged, extra.date || today());
+    else staged.forEach((r) => r.file.release?.());
+    return;
+  }
   const place = { lat, lon, status: 'visited', date: today(), name: '', notes: '', ...extra };
   openEditor(place, [], staged);
   // fill in the name and region in the background
@@ -1194,6 +1241,8 @@ export async function initDiary(theMap, theBanner) {
   initSearch();
   initTrips();
   $('#merge-find').addEventListener('input', renderMerge);
+  $('#btn-near-new').addEventListener('click', () => answerNear('new'));
+  $('#btn-near-cancel').addEventListener('click', () => answerNear(null));
   $('#btn-merge-cancel').addEventListener('click', () => { closeSheet('#sheet-merge'); showPlace(mergeInto.id); });
 
   $('#btn-add').addEventListener('click', startPickMode);

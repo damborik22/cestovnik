@@ -49,7 +49,7 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared'].includes(sheet.id)) closeSheets(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared', 'sheet-near'].includes(sheet.id)) closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 

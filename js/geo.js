@@ -114,6 +114,8 @@ function angle(part) {
   return /^\s*-/.test(part) ? -v : v;
 }
 
+export const NEAR_M = 300; // places this close may well be one and the same
+
 // Distance between two points { lat, lon }.
 export function metres(a, b) {
   const R = 6371000;

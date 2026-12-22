@@ -366,8 +366,8 @@ export function deletePlace(id) {
   });
 }
 
-// Saves `place` with the photos of the place `goneId` added, and deletes that
-// place; all in one step, so no photo can be lost on the way.
+// Saves `place` with the photos of the place `goneId` (if any) added, and
+// deletes that place; all in one step, so no photo can be lost on the way.
 // visitOf: photo id -> visit id; photos not in it are sorted by date.
 export function joinPlaces(place, goneId, visitOf) {
   return withDb(async (db) => {
@@ -376,9 +376,11 @@ export function joinPlaces(place, goneId, visitOf) {
     const places = tx.objectStore('places');
     const photos = tx.objectStore('photos');
     places.put({ ...place, updatedAt: t });
-    const old = places.get(goneId);
-    old.onsuccess = () => { if (old.result) places.put({ ...old.result, deletedAt: t, updatedAt: t, mergedInto: place.id }); };
-    for (const id of [place.id, goneId]) {
+    if (goneId) {
+      const old = places.get(goneId);
+      old.onsuccess = () => { if (old.result) places.put({ ...old.result, deletedAt: t, updatedAt: t, mergedInto: place.id }); };
+    }
+    for (const id of [place.id, goneId].filter(Boolean)) {
       const r = photos.index('placeId').getAll(id);
       r.onsuccess = () => r.result.filter(live).forEach((p) => {
         photos.put({ ...p, placeId: place.id, visitId: visitOf.get(p.id) || null, updatedAt: t });

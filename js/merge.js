@@ -30,6 +30,16 @@ function gap(a, b) {
   return da.reduce((min, x) => db.reduce((m, y) => Math.min(m, daysApart(x, y)), min), Infinity);
 }
 
+// Adds a day to a place: { place, visitOf } as below, and the id of its visit.
+export function mergeDay(place, photos, day, trip) {
+  const added = { id: '+', takenAt: day, thumb: null };
+  const r = mergePlaces(place, photos, { status: 'visited', visits: [{ ...newVisit(day), trip }], date: day }, [added]);
+  if (r.place.coverPhotoId === added.id) r.place.coverPhotoId = null;
+  const visitId = r.visitOf.get(added.id) || r.place.visits[0].id;
+  r.visitOf.delete(added.id);
+  return { ...r, visitId };
+}
+
 const together = (...texts) => [...new Set(texts.map((x) => (x || '').trim()).filter(Boolean))].join('\n\n');
 
 // A note kept with the only visit of a place that is not visited yet.
