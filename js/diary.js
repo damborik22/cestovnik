@@ -1405,7 +1405,17 @@ async function repairThumbs() {
 // Settings > Check photos: rebuild every preview from its original and report.
 export async function checkPhotos(onProgress) {
   const health = await store.photoHealth();
-  const r = { total: health.length, ok: 0, rebuilt: 0, noOriginal: [], failed: [] };
+  const r = { total: health.length, ok: 0, rebuilt: 0, noOriginal: [], failed: [], types: new Map(), copies: 0 };
+  // what takes the space: count and bytes by format, and the same file twice
+  const seen = new Set();
+  for (const h of health) {
+    if (h.bytes <= 0) continue;
+    const type = (h.type || '?').replace(/^image\/(x-adobe-)?/, '').toUpperCase();
+    const sum = r.types.get(type) || { count: 0, bytes: 0 };
+    r.types.set(type, { count: sum.count + 1, bytes: sum.bytes + h.bytes });
+    const same = `${h.name}|${h.bytes}|${h.takenAt}`;
+    if (seen.has(same)) r.copies++; else seen.add(same);
+  }
   let n = 0;
   for (const h of health) {
     onProgress?.(++n, health.length);

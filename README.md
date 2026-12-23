@@ -32,9 +32,9 @@ The same code also ships as an iOS app built with [Capacitor](https://capacitorj
 
 - Every push or pull request that touches the app builds it for the iOS
   Simulator, launches it, and saves a screenshot as a workflow artifact.
-- A tag `ios-vX.Y.Z` (or *Run workflow › Upload to TestFlight*) builds a signed
-  release and uploads it to TestFlight. The secrets it needs are listed at the
-  top of the workflow.
+- A tag `ios-vX.Y.Z` (or *Run workflow › Upload to TestFlight*) runs the same
+  test and, if it passes, uploads a signed release to TestFlight, all on one Mac.
+  The secrets it needs are listed at the top of the workflow.
 
 Locally (Node 24+): `npm ci`, then `npm run sync` copies the web files into
 `www/` and the Xcode project. Code that differs between the web app and the
@@ -63,7 +63,7 @@ the new version.
 | `js/files.js` | Installed app only: photo files, photo picker, share sheet, map file (native `DiaryFiles` plugin) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
 | `js/shared.js` | Installed app only: what to do with photos sent from the share menu |
-| `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
+| `js/backup.js`, `js/zip.js` | Backup to .zip (one file in the app, parts in the browser) and restore |
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding; places Mapy.com doesn't know are looked up in OpenStreetMap through [Photon](https://photon.komoot.io) (only the search text and a rough map position are sent) |
 | `js/settings.js` | Settings in localStorage |

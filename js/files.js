@@ -60,13 +60,23 @@ export async function appendBlob(file, blob, offset = 0) {
 export const appendPhoto = (file, photo, offset) => native.appendPhoto({ file, photo, offset }).then((r) => r.size);
 
 // Puts an original in place. source: ArrayBuffer, or a PickedPhoto, whose file
-// is already on the phone and only gets moved.
+// is already on the phone and only gets moved, or a StagedFile, the same without
+// the details.
 export async function savePhotoFile(photo, source) {
   if (source instanceof PickedPhoto) {
     if (source.savedAs !== photo) { // a retried save finds it already moved
       await native.commit({ file: source.path, photo, size: source.size });
       source.savedAs = photo;
       source.removeShared();
+    }
+    return source.size;
+  }
+  if (source instanceof StagedFile) {
+    try {
+      await native.commit({ file: source.path, photo, size: source.size });
+    } catch (e) {
+      discard(source.path);
+      throw e;
     }
     return source.size;
   }
@@ -170,6 +180,59 @@ export async function shareStaged(file) {
   const { completed } = await native.share({ file });
   return completed ? 'shared' : 'cancelled';
 }
+
+/* ---------------- restoring a backup ---------------- */
+
+class StagedFile {
+  constructor(path, size) { this.path = path; this.size = size; }
+
+  drop() { discard(this.path); }
+}
+
+// A backup chosen in the Files app. It stays where it is (often iCloud Drive)
+// and is read from there; open() waits until iCloud has downloaded it. Can be
+// read like a File by zip.js.
+export class BackupFile {
+  constructor({ id, name }) { this.id = id; this.name = name; this.size = 0; }
+
+  async open() { this.size = (await native.openBackup({ id: this.id })).size; }
+
+  slice(start, end = this.size) { return { arrayBuffer: () => this.read(start, Math.min(end, this.size)) }; }
+
+  // For the list of contents and previews; photos go through extract().
+  async read(start, end) {
+    if (end - start > 64 * 1024 * 1024) throw new Error('bad-zip');
+    const out = new Uint8Array(Math.max(0, end - start));
+    for (let o = 0; o < out.length;) {
+      const { data } = await native.readBackup({ id: this.id, offset: start + o, length: Math.min(PIECE, out.length - o) });
+      const bytes = fromBase64(data);
+      if (!bytes.length) throw new Error('bad-zip'); // shorter than it says
+      out.set(bytes, o);
+      o += bytes.length;
+    }
+    return out.buffer;
+  }
+
+  // Copies a photo out of the backup without passing it through the web view.
+  async extract(offset, { size, crc }) {
+    const file = stagedName('part');
+    try {
+      const r = await native.extractBackup({ id: this.id, file, offset, length: size });
+      if (r.size !== size) throw new Error('bad-zip');
+      if (r.crc !== crc) throw new Error('crc');
+    } catch (e) {
+      discard(file);
+      throw e;
+    }
+    return new StagedFile(file, size);
+  }
+
+  // Ends reading, or waiting for iCloud.
+  close() { return native.closeBackup({ id: this.id }).catch(() => {}); }
+}
+
+// Opens the Files app to choose one or more backups; empty when cancelled.
+export const pickBackups = () => native.pickBackup().then((r) => r.files.map((f) => new BackupFile(f)));
 
 /* ---------------- offline map ---------------- */
 

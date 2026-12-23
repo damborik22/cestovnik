@@ -1,8 +1,9 @@
 // Backup to .zip files and restore from them.
 //
-// A backup is one or more zip parts (each at most PART_LIMIT of photos) so a
-// phone never has to hold gigabytes in memory. The installed app writes parts
-// straight to disk, so there they can be bigger. Every part is a complete,
+// The installed app writes straight to disk and makes one zip, whatever its
+// size. In the browser a backup is one or more parts (each at most PART_LIMIT of
+// photos), so a phone never has to hold gigabytes in memory; the app does the
+// same only when the phone has no room for one file. Every part is a complete,
 // importable unit:
 //   manifest.json  { format, version, exportedAt, part, parts, places[], photos[] }
 //   photos/<id>.<ext>  original files, byte for byte
@@ -10,7 +11,7 @@
 // places[] holds every place (deleted ones too, so deletes carry over);
 // photos[] holds the metadata of the photos inside this part.
 import * as store from './store.js';
-import { ZipWriter, readZipIndex, readZipEntry, crc32 } from './zip.js';
+import { ZipWriter, readZipIndex, readZipEntry, entryStart, crc32 } from './zip.js';
 import * as files from './files.js';
 import { isNative } from './native.js';
 
@@ -31,14 +32,14 @@ function stamp(d) {
 }
 
 // Splits photos into parts by size. Deleted photos (no file) go in part 1.
-function planParts(photos) {
+function planParts(photos, limit) {
   const live = photos.filter((p) => !p.deletedAt);
   const dead = photos.filter((p) => p.deletedAt);
   const parts = [[...dead]];
   let size = 0;
   for (const ph of live) {
     const s = ph.size || UNKNOWN_SIZE;
-    if (size > 0 && size + s > PART_LIMIT) { parts.push([]); size = 0; }
+    if (size > 0 && size + s > limit) { parts.push([]); size = 0; }
     parts[parts.length - 1].push(ph);
     size += s;
   }
@@ -108,10 +109,11 @@ export function dropPart(file) {
   if (file?.staged) files.discard(file.name);
 }
 
-// Returns { parts, photoCount, bytes, next(i) -> Promise<File> }.
-export async function prepareBackup() {
+// Returns { parts, photoCount, bytes, build(i) -> Promise<File> }. split: in
+// parts also in the installed app.
+export async function prepareBackup({ split = false } = {}) {
   const { places, photos } = await store.everything();
-  const plan = planParts(photos);
+  const plan = planParts(photos, files.hasFiles && !split ? Infinity : PART_LIMIT);
   const exportedAt = new Date().toISOString();
   const day = stamp(new Date());
   const placesJson = places;
@@ -122,6 +124,7 @@ export async function prepareBackup() {
     bytes: photos.filter((p) => !p.deletedAt).reduce((s, p) => s + (p.size || 0), 0),
     exportedAt,
     failed: [],
+    cancelled: false, // set to stop a build
     // Builds part i. Photos whose original can't be read completely are left
     // out and listed in this.failed, so the backup is never reported as
     // complete when it isn't.
@@ -149,6 +152,7 @@ export async function prepareBackup() {
       const group = plan[i];
       let n = 0;
       for (const planned of group) {
+        if (this.cancelled) throw new Error('cancelled');
         // re-read: the photo may have changed or been deleted since planning
         const ph = (await store.getPhotoMeta(planned.id)) || planned;
         const { thumb, ...meta } = ph;
@@ -187,12 +191,32 @@ function readError(e) {
   return { 'not-a-zip': 'not-a-backup', 'bad-zip': 'damaged', crc: 'damaged', 'compressed-zip': 'recompressed' }[e.message] || e.message;
 }
 
-// Restores from one or more backup files. Never deletes anything that the
-// backup doesn't know about; newer records win.
-export async function restoreBackup(files, onProgress) {
+// Parts restored without a problem, so that the others can follow later, also
+// after a restart: { exportedAt: [part numbers] }.
+const PARTS_KEY = 'restoredParts';
+function restoredParts() {
+  try { return JSON.parse(localStorage.getItem(PARTS_KEY)) || {}; } catch { return {}; }
+}
+
+// Restores from one or more backup files (File, or files.BackupFile in the
+// installed app). Never deletes anything that the backup doesn't know about;
+// newer records win. onWait(name) is called before a file that iCloud may still
+// have to download.
+export async function restoreBackup(chosen, onProgress, onWait) {
   const result = { places: 0, photos: 0, skipped: 0, errors: [], missingParts: [] };
-  const seenParts = new Map(); // exportedAt -> { parts, seen:Set }
-  for (const file of files) {
+  const seenParts = new Map(); // exportedAt -> { parts, seen:Set, clean:Set }
+  for (const file of chosen) {
+    const before = result.errors.length;
+    if (file.open) {
+      onWait?.(file.name);
+      try {
+        await file.open();
+      } catch (e) {
+        console.warn('backup file not available', e);
+        result.errors.push(`${file.name}: unavailable`);
+        continue;
+      }
+    }
     let entries;
     let manifest;
     try {
@@ -206,7 +230,7 @@ export async function restoreBackup(files, onProgress) {
       result.errors.push(`${file.name}: ${readError(e)}`);
       continue;
     }
-    const set = seenParts.get(manifest.exportedAt) || { parts: manifest.parts || 1, seen: new Set() };
+    const set = seenParts.get(manifest.exportedAt) || { parts: Math.min(manifest.parts || 1, 1000), seen: new Set(), clean: new Set() };
     set.seen.add(manifest.part || 1);
     seenParts.set(manifest.exportedAt, set);
 
@@ -218,6 +242,7 @@ export async function restoreBackup(files, onProgress) {
     let n = 0;
     for (const meta of manifest.photos || []) {
       onProgress?.(++n, manifest.photos.length, file.name);
+      let data = null;
       try {
         const local = await store.getPhotoMeta(meta.id);
         const isNewer = newer(meta, local);
@@ -227,12 +252,13 @@ export async function restoreBackup(files, onProgress) {
           && !(await store.hasPhotoData(meta.id));
         if (!isNewer && !missingData) { result.skipped++; continue; }
         const { file: path, thumbFile, ...rec } = meta;
-        let data = null;
         let thumb = null;
         if (!meta.deletedAt) {
           const entry = entries.get(path);
           if (!entry) throw new Error(`missing ${path}`);
-          data = await readZipEntry(file, entry);
+          data = file.extract
+            ? await file.extract(await entryStart(file, entry), entry)
+            : await readZipEntry(file, entry);
           const te = thumbFile && entries.get(thumbFile);
           if (te) thumb = new Blob([await readZipEntry(file, te)], { type: 'image/jpeg' });
         }
@@ -240,14 +266,20 @@ export async function restoreBackup(files, onProgress) {
         await store.putPhoto({ ...target, thumb: thumb || target.thumb || null }, data);
         result.photos++;
       } catch (e) {
+        data?.drop?.(); // extracted, but not saved
         result.errors.push(`${file.name}: ${readError(e)}`);
       }
     }
+    if (result.errors.length === before) set.clean.add(manifest.part || 1);
   }
   await store.followMerged();
-  for (const { parts, seen } of seenParts.values()) {
-    for (let i = 1; i <= parts; i++) if (!seen.has(i)) result.missingParts.push(`${i}/${parts}`);
+  const known = restoredParts();
+  for (const [at, { parts, seen, clean }] of seenParts) {
+    const done = new Set([...(Array.isArray(known[at]) ? known[at] : []), ...clean]);
+    for (let i = 1; i <= parts; i++) if (!seen.has(i) && !done.has(i)) result.missingParts.push(`${i}/${parts}`);
+    if (parts > 1 && done.size) known[at] = [...done];
   }
+  localStorage.setItem(PARTS_KEY, JSON.stringify(known));
   return result;
 }
 

@@ -4,7 +4,7 @@ import { isNative } from './native.js';
 import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
-import { hasFiles, usedBytes } from './files.js';
+import { hasFiles, usedBytes, pickBackups } from './files.js';
 import { moveOriginalsToFiles, saveCopy } from './store.js';
 import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
@@ -12,7 +12,7 @@ import { initShared } from './shared.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.15.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -49,7 +49,8 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared', 'sheet-near'].includes(sheet.id)) closeSheets(); });
+  // (or stop a backup)
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared', 'sheet-near', 'sheet-backup'].includes(sheet.id)) closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 
@@ -127,6 +128,9 @@ function renderBackupInfo() {
 
 let backupJob = null;
 
+// "File 1 of 3" texts; the usual single file isn't numbered.
+const tFile = (key, n, total, ...rest) => (total === 1 ? t(`${key}_one`, ...rest) : t(key, n, total, ...rest));
+
 function backupUi({ status, progress = null, primary = null, again = false }) {
   $('#backup-status').textContent = status;
   const bar = $('#backup-progress');
@@ -140,33 +144,48 @@ function backupUi({ status, progress = null, primary = null, again = false }) {
 
 async function buildPart(i) {
   const job = backupJob;
-  backupUi({ status: t('backup_building', i + 1, job.plan.parts, 0, '…'), progress: 0 });
+  backupUi({ status: tFile('backup_building', i + 1, job.plan.parts, 0, '…'), progress: 0 });
   job.file = await job.plan.build(i, (n, total) => {
-    backupUi({ status: t('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
+    backupUi({ status: tFile('backup_building', i + 1, job.plan.parts, n, total), progress: total ? n / total : 1 });
   });
   if (backupJob !== job) { dropPart(job.file); return; } // closed meanwhile
   job.index = i;
   job.saved = false;
   backupUi({
-    status: t('backup_ready', i + 1, job.plan.parts, formatBytes(job.file.size)),
-    primary: t('backup_save', i + 1, job.plan.parts),
+    status: tFile('backup_ready', i + 1, job.plan.parts, formatBytes(job.file.size)),
+    primary: tFile('backup_save', i + 1, job.plan.parts),
   });
 }
 
 async function startBackup() {
   openSheet('#sheet-backup');
   try {
-    const plan = await prepareBackup();
+    let plan = await prepareBackup();
     if (!plan.placeCount) { backupUi({ status: t('backup_empty') }); return; }
-    backupJob = { plan, index: 0, file: null, saved: false };
-    await buildPart(0);
+    let job = backupJob = { plan, index: 0, file: null, saved: false };
+    try {
+      await buildPart(0);
+    } catch (e) {
+      // no room to prepare one big file: smaller ones, saved one by one
+      if (backupJob !== job || !/^quota/.test(e.message || '')) throw e;
+      plan = await prepareBackup({ split: true });
+      if (plan.parts < 2 || backupJob !== job) throw e;
+      job = backupJob = { plan, index: 0, file: null, saved: false };
+      await buildPart(0);
+    }
+    if (backupJob !== job) return;
     $('#backup-status').textContent = t('backup_summary', plan.placeCount, plan.photoCount,
       formatBytes(plan.bytes), plan.parts, plan.parts === 1 ? t('backup_parts_1') : t('backup_parts_n'))
       + ' ' + $('#backup-status').textContent;
   } catch (e) {
-    console.error(e);
-    backupUi({ status: t('save_failed', e.message || e) });
+    backupFailed(e);
   }
+}
+
+function backupFailed(e) {
+  if (e.message === 'cancelled') return; // its sheet was closed
+  console.error(e);
+  backupUi({ status: t('save_failed', e.message || e) });
 }
 
 async function saveCurrentPart() {
@@ -176,7 +195,7 @@ async function saveCurrentPart() {
   const total = job.plan.parts;
   const outcome = await shareFile(job.file);
   if (outcome === 'cancelled' || outcome === 'failed') {
-    backupUi({ status: t(outcome === 'failed' ? 'backup_share_failed' : 'backup_cancelled'), primary: t('backup_save', n, total) });
+    backupUi({ status: t(outcome === 'failed' ? 'backup_share_failed' : 'backup_cancelled'), primary: tFile('backup_save', n, total) });
     return;
   }
   // The share sheet can't tell us whether the file really landed in Files,
@@ -184,7 +203,7 @@ async function saveCurrentPart() {
   job.saved = true;
   const last = n === total;
   backupUi({
-    status: t('backup_part_saved', n, total),
+    status: tFile('backup_part_saved', n, total),
     primary: last ? t('backup_finish') : t('backup_next', n + 1, total),
     again: true,
   });
@@ -212,13 +231,23 @@ async function nextOrFinish() {
 // The share sheet needs a fresh tap, so each part is saved by its own tap.
 $('#btn-backup-share').addEventListener('click', () => {
   if (!backupJob) return;
-  if (backupJob.saved) nextOrFinish(); else saveCurrentPart();
+  if (!backupJob.saved) { saveCurrentPart(); return; }
+  nextOrFinish().catch(backupFailed);
 });
 $('#btn-backup-again').addEventListener('click', () => {
   if (backupJob) { backupJob.saved = false; saveCurrentPart(); }
 });
 
-$('#btn-backup-close').addEventListener('click', () => { dropPart(backupJob?.file); backupJob = null; closeSheets(); });
+$('#btn-backup-close').addEventListener('click', () => {
+  if (backupJob) {
+    backupJob.plan.cancelled = true;
+    dropPart(backupJob.file);
+    backupJob = null;
+  }
+  // stop waiting for iCloud; a restore that is already copying finishes
+  if (restoring?.waiting) restoring.chosen.forEach((f) => f.close?.());
+  closeSheets();
+});
 $('#btn-backup').addEventListener('click', startBackup);
 
 $('#btn-check-photos').addEventListener('click', async () => {
@@ -228,6 +257,9 @@ $('#btn-check-photos').addEventListener('click', async () => {
   try {
     const r = await checkPhotos((n, total) => { out.textContent = t('checking', n, total); });
     let msg = t('check_summary', r.total, r.ok, r.noOriginal.length, r.failed.length);
+    const types = [...r.types].sort((a, b) => b[1].bytes - a[1].bytes);
+    if (types.length) msg += '\n' + t('check_types', types.map(([type, x]) => `${type} ${x.count}× (${formatBytes(x.bytes)})`).join(', '));
+    if (r.copies) msg += '\n' + t('check_copies', r.copies);
     if (r.noOriginal.length) msg += '\n' + t('check_no_original', r.noOriginal.slice(0, 5).join(', '));
     if (r.failed.length) msg += '\n' + t('check_failed', r.failed.slice(0, 3).join('; '));
     out.textContent = msg;
@@ -238,14 +270,48 @@ $('#btn-check-photos').addEventListener('click', async () => {
   }
 });
 
-$('#restore-input').addEventListener('change', async (e) => {
-  const files = [...e.target.files];
+$('#restore-input').addEventListener('change', (e) => {
+  const chosen = [...e.target.files];
   e.target.value = '';
-  if (!files.length) return;
+  restore(chosen);
+});
+
+// The installed app opens the Files app itself: the web view's own file field
+// doesn't wait for files that are still in iCloud.
+$('#restore-input').closest('label').addEventListener('click', (e) => {
+  if (!hasFiles) return;
+  e.preventDefault();
+  pickBackups().then(restore).catch((err) => console.warn('choosing a backup', err));
+});
+
+let restoring = null; // { chosen, done, waiting }
+
+async function restore(chosen) {
+  if (!chosen.length) return;
+  // one at a time; an earlier one may be waiting for iCloud for ever
+  while (restoring) {
+    restoring.chosen.forEach((f) => f.close?.());
+    await restoring.done;
+  }
+  restoring = { chosen, waiting: false };
+  restoring.done = runRestore(chosen);
+  await restoring.done;
+  restoring = null;
+}
+
+async function runRestore(chosen) {
   openSheet('#sheet-backup');
   backupUi({ status: t('restoring', 0, '…'), progress: 0 });
   try {
-    const r = await restoreBackup(files, (n, total) => backupUi({ status: t('restoring', n, total), progress: n / total }));
+    const r = await restoreBackup(chosen,
+      (n, total) => {
+        restoring.waiting = false;
+        backupUi({ status: t('restoring', n, total), progress: n / total });
+      },
+      (name) => {
+        restoring.waiting = true;
+        backupUi({ status: t('restore_waiting', name) });
+      });
     let msg = t('restore_done', r.places, r.photos, r.skipped);
     if (r.missingParts.length) msg += '\n' + t('restore_missing_parts', r.missingParts.join(', '));
     if (r.errors.length) {
@@ -256,11 +322,13 @@ $('#restore-input').addEventListener('change', async (e) => {
   } catch (err) {
     console.error(err);
     backupUi({ status: t('save_failed', err.message || err) });
+  } finally {
+    chosen.forEach((f) => f.close?.());
   }
-});
+}
 
 function errText(e) {
-  return e.replace(/: (not-a-backup|damaged|recompressed|newer-version)$/, (m, k) => `: ${t(`err_${k.replace(/-/g, '_')}`)}`);
+  return e.replace(/: (not-a-backup|damaged|recompressed|newer-version|unavailable)$/, (m, k) => `: ${t(`err_${k.replace(/-/g, '_')}`)}`);
 }
 
 /* ---------------- offline map ---------------- */

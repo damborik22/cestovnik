@@ -104,8 +104,21 @@
     const plan = await backup.prepareBackup();
     const part = await plan.build(0);
     await check(plan.parts === 1 && !plan.failed.length && part.staged, 'backup built');
-    // no way to read a staged file from the web side, so restore a copy that
-    // was put among the photos
+    const lose = async (id) => { // as if the photo had never been on this phone
+      await store.deletePhoto(id);
+      const d = await idb('cestovnik');
+      await request(d.transaction('photos', 'readwrite').objectStore('photos').delete(id));
+      d.close();
+    };
+    // the way the app does it: the file is read in place, photos copied natively
+    await lose(a.id);
+    const [chosen] = (await native.testBackup({ file: part.name })).files.map((f) => new files.BackupFile(f));
+    const direct = await backup.restoreBackup([chosen]);
+    await chosen.close();
+    await check(!direct.errors.length && direct.photos === 1 && !direct.missingParts.length, `restore in place ${JSON.stringify(direct)}`);
+    await check(same(await (await store.getOriginal(a.id)).arrayBuffer(), big), 'photo restored in place is identical');
+    await check(await refused(chosen.read(0, 10)), 'a closed backup is not readable');
+    // and as a File, from a copy that was put among the photos
     await native.commit({ file: part.name, photo: 'test-backup.zip', size: part.size });
     const zip = new File([await files.readPhotoFile('test-backup.zip')], part.name);
     await files.removePhotoFile('test-backup.zip');
