@@ -16,14 +16,14 @@ export const CATEGORIES = [
   { id: 'nature', icon: '🌲', color: '#99d058', cs: 'Příroda', en: 'Nature' },
   { id: 'view', icon: '🔭', color: '#d9a000', cs: 'Výhledy', en: 'Views' },
   { id: 'castle', icon: '🏰', color: '#4c9775', cs: 'Hrady a zámky', en: 'Castles & chateaux' },
-  { id: 'town', icon: '⛪', color: '#3a8c97', ink: '#fff', cs: 'Města a památky', en: 'Towns & sights' },
+  { id: 'town', icon: '⛪', color: '#d0578a', ink: '#fff', cs: 'Města a památky', en: 'Towns & sights' },
   { id: 'museum', icon: '🏛️', color: '#ff8432', cs: 'Muzea a galerie', en: 'Museums & galleries' },
   { id: 'water', icon: '💧', color: '#64b6db', cs: 'Voda a koupání', en: 'Water & swimming' },
   { id: 'kids', icon: '🐤', svg: DUCK, color: '#d05353', cs: 'Pro děti', en: 'For kids' },
   { id: 'stay', icon: '🛏️', color: '#9b9b9b', cs: 'Ubytování', en: 'Accommodation' },
 ];
 
-export const NO_CATEGORY = { id: '_none', icon: '●', color: '#d0578a' };
+export const NO_CATEGORY = { id: '_none', icon: '●', color: '#4c9775' };
 
 const BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 
