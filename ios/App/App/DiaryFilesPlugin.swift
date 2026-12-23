@@ -40,6 +40,11 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             .init(name: "takeShared", returnType: CAPPluginReturnCallback),
             .init(name: "removeShared", returnType: CAPPluginReturnPromise),
             .init(name: "share", returnType: CAPPluginReturnPromise),
+            .init(name: "pickBackup", returnType: CAPPluginReturnPromise),
+            .init(name: "openBackup", returnType: CAPPluginReturnPromise),
+            .init(name: "readBackup", returnType: CAPPluginReturnPromise),
+            .init(name: "extractBackup", returnType: CAPPluginReturnPromise),
+            .init(name: "closeBackup", returnType: CAPPluginReturnPromise),
             .init(name: "mapSize", returnType: CAPPluginReturnPromise),
             .init(name: "mapAppend", returnType: CAPPluginReturnPromise),
             .init(name: "mapFetch", returnType: CAPPluginReturnPromise),
@@ -50,6 +55,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         #if DEBUG
         methods.append(.init(name: "testImport", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testShare", returnType: CAPPluginReturnPromise))
+        methods.append(.init(name: "testBackup", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testReport", returnType: CAPPluginReturnPromise))
         #endif
         return methods
@@ -62,7 +68,10 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     private let fm = FileManager.default
     private let io = DispatchQueue(label: "diary.files")
     private let mapIO = DispatchQueue(label: "diary.map")
+    private let backupIO = DispatchQueue(label: "diary.backup")
     private var pickCall: CAPPluginCall?
+    private var backupCall: CAPPluginCall?
+    private var backups: [String: ChosenBackup] = [:] // only touched on backupIO
     private lazy var session = URLSession(configuration: .ephemeral)
 
     private lazy var support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -348,6 +357,151 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: - Restoring a backup
+
+    /// A backup chosen in the Files app. It is read where it is, never copied.
+    private final class ChosenBackup {
+        let url: URL
+        let coordinator = NSFileCoordinator()
+        var handle: FileHandle?
+        private let scoped: Bool
+
+        init(_ url: URL) {
+            self.url = url
+            scoped = url.startAccessingSecurityScopedResource()
+        }
+
+        func close() {
+            coordinator.cancel() // it may still be waiting for iCloud
+            try? handle?.close()
+            handle = nil
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+    }
+
+    /// Opens the Files app. Answers with an id and a name for each chosen file.
+    @objc func pickBackup(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.backupCall == nil, let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                call.reject("busy")
+                return
+            }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.zip], asCopy: false)
+            picker.allowsMultipleSelection = true // older backups have several parts
+            picker.delegate = self
+            picker.presentationController?.delegate = self
+            self.backupCall = call
+            host.present(picker, animated: true)
+        }
+    }
+
+    private func finishChoosing(_ urls: [URL]) {
+        guard let call = backupCall else { return }
+        backupCall = nil
+        chosen(urls, call)
+    }
+
+    private func chosen(_ urls: [URL], _ call: CAPPluginCall) {
+        run(call, on: backupIO) {
+            let files = urls.map { url -> [String: Any] in
+                let id = UUID().uuidString
+                self.backups[id] = ChosenBackup(url)
+                // all of them at once; fails for files that aren't in iCloud
+                try? self.fm.startDownloadingUbiquitousItem(at: url)
+                return ["id": id, "name": url.lastPathComponent]
+            }
+            self.keepAwake()
+            return ["files": files]
+        }
+    }
+
+    /// A locked phone would stop a long restore.
+    private func keepAwake() {
+        let busy = !backups.isEmpty
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = busy }
+    }
+
+    /// Waits until the file is really on the phone, however long iCloud takes.
+    @objc func openBackup(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        guard let backup = backupIO.sync(execute: { backups[id] }) else {
+            call.reject("unknown backup")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var problem: NSError?
+            var opened: Result<FileHandle, Error>?
+            backup.coordinator.coordinate(readingItemAt: backup.url, options: [], error: &problem) { url in
+                opened = Result { try FileHandle(forReadingFrom: url) }
+            }
+            let outcome = opened ?? .failure(problem ?? FileError("file not available"))
+            self.run(call, on: self.backupIO) {
+                let handle = try outcome.get()
+                guard self.backups[id] === backup else { // closed meanwhile
+                    try? handle.close()
+                    throw FileError("closed")
+                }
+                try? backup.handle?.close()
+                backup.handle = handle
+                return ["size": Int(try handle.seekToEnd())]
+            }
+        }
+    }
+
+    /// The open file, moved to the asked position, and the asked length.
+    private func range(_ call: CAPPluginCall) throws -> (FileHandle, Int) {
+        guard let handle = backups[call.getString("id") ?? ""]?.handle else { throw FileError("backup is not open") }
+        guard let offset = call.getInt("offset"), offset >= 0,
+              let length = call.getInt("length"), length >= 0 else { throw FileError("bad range") }
+        try handle.seek(toOffset: UInt64(offset))
+        return (handle, length)
+    }
+
+    /// A small piece: the list of contents, a preview.
+    @objc func readBackup(_ call: CAPPluginCall) {
+        run(call, on: backupIO) {
+            let (handle, length) = try self.range(call)
+            guard length <= 16 << 20 else { throw FileError("bad range") }
+            let data = try handle.read(upToCount: length) ?? Data()
+            return ["data": data.base64EncodedString()]
+        }
+    }
+
+    /// Copies a photo from the backup to a staged file.
+    @objc func extractBackup(_ call: CAPPluginCall) {
+        run(call, on: backupIO) {
+            let target = try self.stagedURL(call)
+            let (source, length) = try self.range(call)
+            try self.fm.createDirectory(at: self.staging, withIntermediateDirectories: true)
+            try Data().write(to: target)
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            var crc = zlib.crc32(0, nil, 0)
+            var total = 0
+            while total < length {
+                let more: Bool = try autoreleasepool {
+                    guard let data = try source.read(upToCount: min(1 << 20, length - total)), !data.isEmpty else { return false }
+                    try handle.write(contentsOf: data)
+                    crc = data.withUnsafeBytes { raw in
+                        zlib.crc32(crc, raw.bindMemory(to: Bytef.self).baseAddress, uInt(data.count))
+                    }
+                    total += data.count
+                    return true
+                }
+                if !more { break }
+            }
+            return ["size": total, "crc": Int(crc)]
+        }
+    }
+
+    @objc func closeBackup(_ call: CAPPluginCall) {
+        run(call, on: backupIO) {
+            self.backups.removeValue(forKey: call.getString("id") ?? "")?.close()
+            self.keepAwake()
+            return [:]
+        }
+    }
+
     // MARK: - Offline map
 
     @objc func mapSize(_ call: CAPPluginCall) {
@@ -624,6 +778,15 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Chooses a staged file as if it were picked in the Files app.
+    @objc func testBackup(_ call: CAPPluginCall) {
+        do {
+            chosen([try stagedURL(call)], call)
+        } catch {
+            fail(call, error)
+        }
+    }
+
     @objc func testReport(_ call: CAPPluginCall) {
         run(call, on: io) {
             let folder = self.fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -634,7 +797,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     #endif
 }
 
-extension DiaryFilesPlugin: PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+extension DiaryFilesPlugin: PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard let call = pickCall else { return }
@@ -642,8 +805,20 @@ extension DiaryFilesPlugin: PHPickerViewControllerDelegate, UIAdaptivePresentati
         importNext(results[...], total: results.count, failed: 0, call: call)
     }
 
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finishChoosing(urls)
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishChoosing([])
+    }
+
     /// Swiped down without choosing.
     public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        if presentationController.presentedViewController is UIDocumentPickerViewController {
+            finishChoosing([])
+            return
+        }
         guard let call = pickCall else { return }
         pickCall = nil
         finishPicking(call, failed: 0)

@@ -615,6 +615,7 @@ export async function photoHealth() {
       id: p.id,
       name: p.name,
       type: p.type,
+      takenAt: p.takenAt,
       placeId: p.placeId,
       hasThumb: !!p.thumb,
       originalOk: bytes > 0 && (!p.size || bytes === p.size),

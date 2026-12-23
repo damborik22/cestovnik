@@ -63,7 +63,7 @@ the new version.
 | `js/files.js` | Installed app only: photo files, photo picker, share sheet, map file (native `DiaryFiles` plugin) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
 | `js/shared.js` | Installed app only: what to do with photos sent from the share menu |
-| `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
+| `js/backup.js`, `js/zip.js` | Backup to .zip (one file in the app, parts in the browser) and restore |
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding; places Mapy.com doesn't know are looked up in OpenStreetMap through [Photon](https://photon.komoot.io) (only the search text and a rough map position are sent) |
 | `js/settings.js` | Settings in localStorage |

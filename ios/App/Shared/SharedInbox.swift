@@ -70,15 +70,17 @@ enum SharedInbox {
 /// its video, which is never asked for.
 enum StillImage {
     /// Formats a web view can show, preferred when a photo comes in several.
+    /// HEIC first: a JPEG offered next to it is a copy the phone would make,
+    /// several times bigger and no better.
     /// Anything else (RAW, TIFF) is kept as it is, with a preview.
     private static let shownTypes: [UTType] = {
         let common: [UTType] = [.jpeg, .png, .webP, .gif]
-        if #available(iOS 17, *) { return common + [.heic, .heif] }
+        if #available(iOS 17, *) { return [.heic, .heif] + common }
         return common // iOS 16 web views can't show HEIC
     }()
 
     static func type(among identifiers: [String]) -> UTType? {
         let types = identifiers.compactMap { UTType($0) }
-        return types.first { shownTypes.contains($0) } ?? types.first { $0.conforms(to: .image) }
+        return shownTypes.first { types.contains($0) } ?? types.first { $0.conforms(to: .image) }
     }
 }
