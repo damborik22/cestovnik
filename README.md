@@ -32,9 +32,9 @@ The same code also ships as an iOS app built with [Capacitor](https://capacitorj
 
 - Every push or pull request that touches the app builds it for the iOS
   Simulator, launches it, and saves a screenshot as a workflow artifact.
-- A tag `ios-vX.Y.Z` (or *Run workflow › Upload to TestFlight*) builds a signed
-  release and uploads it to TestFlight. The secrets it needs are listed at the
-  top of the workflow.
+- A tag `ios-vX.Y.Z` (or *Run workflow › Upload to TestFlight*) runs the same
+  test and, if it passes, uploads a signed release to TestFlight, all on one Mac.
+  The secrets it needs are listed at the top of the workflow.
 
 Locally (Node 24+): `npm ci`, then `npm run sync` copies the web files into
 `www/` and the Xcode project. Code that differs between the web app and the
