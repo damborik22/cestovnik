@@ -369,6 +369,15 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .pin-cat .pin-body i.dot { background: var(--ink); }
 .leaflet-container .leaflet-marker-pane .pin-cat .pin-body img { width: 26px !important; height: 26px !important; }
 .pin-cat .pin-body::after { border-top-color: var(--c); }
+/* zoomed out: a dot right on the place, with a bigger area around it to tap */
+.dots .leaflet-marker-pane .pin-cat { pointer-events: none; }
+.dots .pin-cat .pin-body {
+  position: absolute; left: 11px; top: 35px; width: 14px; height: 14px;
+  border: 1.5px solid #fff; pointer-events: auto;
+}
+.dots .pin-cat .pin-body::after { display: none; }
+.leaflet-container.dots .leaflet-marker-pane .pin-cat .pin-body > * { display: none; } /* beats the photo rules above */
+.dots .pin-cat .pin-body::before { left: -8px; top: -8px; bottom: -8px; right: -8px; margin: 0; border: 0; border-radius: 50%; }
 .pin-body .pin-icon { font-size: 16px; line-height: 1; }
 
 /* ---------- categories ---------- */

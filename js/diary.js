@@ -100,6 +100,10 @@ function tracked(urls, blob) {
 
 /* ---------------- pins ---------------- */
 
+// Zoomed out further than this, pins would cover each other: dots instead (CSS).
+const PINS_FROM_ZOOM = 10;
+const pinsOrDots = () => map.getContainer().classList.toggle('dots', map.getZoom() < PINS_FROM_ZOOM);
+
 async function refresh() {
   places = await store.allPlaces();
   summary = await store.photoSummary(places);
@@ -1293,6 +1297,8 @@ function initSearch() {
 
 export async function initDiary(theMap, theBanner) {
   map = theMap;
+  map.on('zoomend', pinsOrDots);
+  pinsOrDots();
   banner = theBanner;
   initViewer();
   initEditor();
