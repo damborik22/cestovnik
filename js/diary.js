@@ -2,7 +2,7 @@
 import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { importPhoto, makeThumb, initPhotoInput, originalSource } from './photos.js';
-import { reverseGeocode, searchPlaces, parseCoords, metres, NEAR_M } from './geo.js';
+import { reverseGeocode, searchPlaces, searchOsm, plain, sameSpot, parseCoords, metres, NEAR_M } from './geo.js';
 import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from './stats.js';
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
@@ -467,6 +467,13 @@ function placeNewPhotos(recs) {
   return last;
 }
 
+// The name field; once cleared, no suggestion from the map is put back in.
+let nameCleared = false;
+function setName(name) {
+  $('#edit-name').value = name;
+  $('#btn-name-clear').classList.toggle('hidden', !name);
+}
+
 function setStatusSeg(status) {
   document.querySelectorAll('#seg-status button').forEach((b) => {
     b.classList.toggle('active', b.dataset.status === status);
@@ -486,7 +493,8 @@ function openEditor(place, photos = [], staged = [], day = null) {
     ...photos.map((ph) => ({ id: ph.id, visitId: ph.visitId, thumb: ph.thumb, takenAt: ph.takenAt, isNew: false, removed: false })),
   ];
   $('#edit-title').textContent = place.id ? t('edit_place') : t('new_place');
-  $('#edit-name').value = draft.name || '';
+  nameCleared = false;
+  setName(draft.name || '');
   $('#edit-notes').value = draft.notes || '';
   $('#edit-where').textContent = regionLine(draft) || `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)}`;
   setStatusSeg(draft.status || 'visited');
@@ -620,6 +628,12 @@ function initEditor() {
     draftVisits = draftVisits.filter((v) => v !== draftVisit);
     showDraftVisit(sortVisits(draftVisits)[0]);
   });
+  $('#edit-name').addEventListener('input', (e) => $('#btn-name-clear').classList.toggle('hidden', !e.target.value));
+  $('#btn-name-clear').addEventListener('click', () => {
+    nameCleared = true;
+    setName('');
+    $('#edit-name').focus();
+  });
   $('#btn-edit-save').addEventListener('click', saveDraft);
   $('#btn-edit-delete').addEventListener('click', deleteDraft);
   $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(true); closeSheet('#sheet-edit'); });
@@ -666,7 +680,8 @@ async function newPlaceAt(lat, lon, extra = {}, staged = []) {
   // fill in the name and region in the background
   const geo = await reverseGeocode(lat, lon);
   if (draft && draft.lat === lat && draft.lon === lon && !draft.id) {
-    Object.assign(draft, {
+    // without a Mapy.com key the search result has already said where it is
+    if (geo.region || geo.country) Object.assign(draft, {
       municipality: geo.municipality || null,
       region: geo.region || null,
       district: geo.district || null,
@@ -674,7 +689,7 @@ async function newPlaceAt(lat, lon, extra = {}, staged = []) {
       country: geo.country || null,
       countryCode: geo.countryCode || null,
     });
-    if (!$('#edit-name').value && (extra.name || geo.name)) $('#edit-name').value = extra.name || geo.name;
+    if (!nameCleared && !$('#edit-name').value && (extra.name || geo.name)) setName(extra.name || geo.name);
     $('#edit-where').textContent = regionLine(draft) || $('#edit-where').textContent;
   }
 }
@@ -748,7 +763,7 @@ async function confirmMove() {
     regionChecked: true,
     krajChecked: true,
   });
-  if (!$('#edit-name').value && geo.name) $('#edit-name').value = geo.name;
+  if (!nameCleared && !$('#edit-name').value && geo.name) setName(geo.name);
   $('#edit-where').textContent = regionLine(target) || $('#edit-where').textContent;
 }
 
@@ -1138,40 +1153,78 @@ function toggleList(show) {
 let searchTimer = null;
 let searchSeq = 0;
 
+const OSM_WAIT_MS = 700; // on top of the pause in typing, see searchOsm()
+
+let searched = ''; // the text the list on screen is for
+
 async function runSearch(q) {
-  const ul = $('#search-results');
   const seq = ++searchSeq;
+  searched = q;
   const ql = q.toLowerCase();
-  const mine = places.filter((p) => (p.name || '').toLowerCase().includes(ql)).slice(0, 5);
-  let remote = [];
-  let error = null;
+  const found = {
+    mine: places.filter((p) => (p.name || '').toLowerCase().includes(ql)).slice(0, 5),
+    mapy: [],
+    osm: [],
+    osmState: '', // '', 'searching', 'failed', 'nothing', 'done', or 'off' for coordinates
+  };
   const at = parseCoords(q); // needs no key and no signal
-  if (at) remote = [{ ...at, name: `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`, sub: t('coordinates'), coords: true }];
-  else try { remote = await searchPlaces(q, map.getZoom() >= 9 ? map.getCenter().wrap() : null); } catch (e) { error = e.message; }
-  if (seq !== searchSeq) return; // a newer search is running
-  const rows = [
-    ...mine.map((p) => ({ kind: 'mine', p })),
-    ...remote.map((r) => ({ kind: 'remote', r })),
-  ];
-  if (!rows.length) {
-    ul.innerHTML = `<li class="muted">${error === 'no-key' ? t('search_needs_key') : t('no_results')}</li>`;
+  if (at) {
+    found.osmState = 'off';
+    found.mapy = [{ ...at, name: `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}`, sub: t('coordinates'), coords: true }];
   } else {
-    ul.innerHTML = rows.map((row, i) => row.kind === 'mine'
-      ? `<li data-i="${i}"><span class="sr-icon">${row.p.status === 'wish' ? '★' : '●'}</span>
-          <span><b>${esc(row.p.name)}</b><small>${t('my_place')}</small></span></li>`
-      : `<li data-i="${i}"><span class="sr-icon">⌕</span>
-          <span><b>${esc(row.r.name)}</b><small>${esc(row.r.sub)}</small></span></li>`).join('')
-      + (remote.length && !at ? '<li class="mapy-credit"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com"></li>' : '');
+    try { found.mapy = await searchPlaces(q, nearMap()); } catch { /* no key or no signal */ }
   }
-  ul.classList.remove('hidden');
-  ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
-    const row = rows[Number(li.dataset.i)];
-    clearSearch();
-    if (row.kind === 'mine') {
-      showPlace(row.p.id);
-    } else {
-      showSearchResult(row.r);
+  if (seq !== searchSeq) return; // a newer search is running
+  // Mapy.com answers with something similar when it doesn't know the place:
+  // unless every word was found, ask OpenStreetMap as well
+  const words = plain(q).split(/[\s,]+/).filter(Boolean);
+  const known = found.mapy.some((r) => words.every((w) => plain(`${r.name} ${r.sub}`).includes(w)));
+  const more = async () => {
+    found.osmState = 'searching';
+    renderSearch(found, more);
+    try {
+      const list = await searchOsm(q, nearMap());
+      found.osm = list.filter((r) => !found.mapy.some((m) => sameSpot(m, r)));
+      found.osmState = found.osm.length ? 'done' : 'nothing';
+    } catch (e) {
+      console.warn('OpenStreetMap search', e);
+      found.osmState = 'failed';
+      if (seq === searchSeq) searched = ''; // Enter tries again
     }
+    if (seq === searchSeq) renderSearch(found, more);
+  };
+  if (at || known) { renderSearch(found, more); return; }
+  found.osmState = 'searching';
+  renderSearch(found, more);
+  await new Promise((resolve) => { setTimeout(resolve, OSM_WAIT_MS); });
+  if (seq === searchSeq) more();
+}
+
+// Results closer to the middle of the map come first, unless it shows half of Europe.
+const nearMap = () => (map.getZoom() >= 9 ? map.getCenter().wrap() : null);
+
+function renderSearch({ mine, mapy, osm, osmState }, more) {
+  const ul = $('#search-results');
+  const rows = [
+    ...mine.map((p) => ({ icon: p.status === 'wish' ? '★' : '●', name: p.name, sub: t('my_place'), open: () => showPlace(p.id) })),
+    ...mapy.map((r) => ({ icon: '⌕', name: r.name, sub: r.sub, open: () => showSearchResult(r) })),
+    ...osm.map((r) => ({ icon: '⌕', name: r.name, sub: r.sub, open: () => showSearchResult(r) })),
+  ];
+  const html = rows.map((r, i) => `<li data-i="${i}"><span class="sr-icon">${r.icon}</span>
+      <span><b>${esc(r.name)}</b><small>${esc(r.sub)}</small></span></li>`);
+  if (mapy.length && !mapy[0].coords) {
+    html.splice(mine.length + mapy.length, 0, '<li class="mapy-credit"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com"></li>');
+  }
+  if (osmState === 'done') html.push('<li class="osm-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></li>');
+  else if (osmState === '') html.push(`<li class="osm-more"><span class="sr-icon">⌕</span><span>${t('osm_more')}</span></li>`);
+  else if (osmState === 'nothing') html.push(`<li class="muted">${t(rows.length ? 'osm_nothing' : 'no_results')}</li>`);
+  else if (osmState !== 'off') html.push(`<li class="muted${osmState === 'failed' ? ' osm-more' : ''}">${t(`osm_${osmState}`)}</li>`);
+  ul.innerHTML = html.join('');
+  ul.classList.remove('hidden');
+  ul.querySelector('.osm-more')?.addEventListener('click', more);
+  ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
+    clearSearch();
+    rows[Number(li.dataset.i)].open();
   }));
 }
 
@@ -1198,6 +1251,7 @@ function showSearchResult(r) {
         date: b.dataset.status === 'wish' ? null : today(),
         municipality: r.municipality || null,
         region: r.region || null,
+        district: r.district || null,
         country: r.country || null,
         countryCode: r.countryCode || null,
       });
@@ -1208,6 +1262,7 @@ function showSearchResult(r) {
 
 function clearSearch() {
   searchSeq++; // an answer still on its way must not reopen the list
+  searched = '';
   clearTimeout(searchTimer);
   $('#search-input').value = '';
   $('#search-input').blur();
@@ -1221,11 +1276,14 @@ function initSearch() {
     const q = input.value.trim();
     $('#search-clear').classList.toggle('hidden', !input.value);
     clearTimeout(searchTimer);
-    if (q.length < 2) { searchSeq++; $('#search-results').classList.add('hidden'); return; }
+    if (q.length < 2) { searchSeq++; searched = ''; $('#search-results').classList.add('hidden'); return; }
     searchTimer = setTimeout(() => runSearch(q), 350);
   });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { clearTimeout(searchTimer); if (input.value.trim()) runSearch(input.value.trim()); }
+    if (e.key !== 'Enter') return;
+    clearTimeout(searchTimer);
+    const q = input.value.trim();
+    if (q && q !== searched) runSearch(q);
   });
   $('#search-clear').addEventListener('click', clearSearch);
 }

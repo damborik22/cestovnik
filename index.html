@@ -311,10 +311,13 @@
         <div id="edit-cats" class="cat-chips"></div>
         <small class="muted cat-hint" data-i18n="cat_hint">První vybraná kategorie dává barvu špendlíku.</small>
       </div>
-      <label class="field">
-        <span data-i18n="name">Název</span>
-        <input id="edit-name" type="text" autocomplete="off">
-      </label>
+      <div class="field">
+        <label for="edit-name" data-i18n="name">Název</label>
+        <span class="with-clear">
+          <input id="edit-name" type="text" autocomplete="off">
+          <button id="btn-name-clear" type="button" class="hidden" data-i18n-title="name_clear" aria-label="Smazat název">✕</button>
+        </span>
+      </div>
       <label class="field">
         <span data-i18n="notes">Poznámky</span>
         <textarea id="edit-notes" rows="4"></textarea>
