@@ -65,7 +65,7 @@ the new version.
 | `js/shared.js` | Installed app only: what to do with photos sent from the share menu |
 | `js/backup.js`, `js/zip.js` | Backup to .zip parts (original photos) and restore |
 | `js/stats.js` | Travel stats |
-| `js/geo.js` | Mapy.com search and reverse geocoding |
+| `js/geo.js` | Mapy.com search and reverse geocoding; places Mapy.com doesn't know are looked up in OpenStreetMap through [Photon](https://photon.komoot.io) (only the search text and a rough map position are sent) |
 | `js/settings.js` | Settings in localStorage |
 | `js/i18n.js` | Czech and English strings |
 | `js/offline.js` | Offline map download (IndexedDB, or a file in the installed app) and PMTiles layer |

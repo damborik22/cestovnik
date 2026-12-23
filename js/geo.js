@@ -1,6 +1,7 @@
-// Mapy.com place search and reverse geocoding.
+// Place search (Mapy.com, and OpenStreetMap for what it doesn't know) and
+// reverse geocoding (Mapy.com).
 import { settings } from './settings.js';
-import { getLang } from './i18n.js';
+import { t, getLang } from './i18n.js';
 
 const API = 'https://api.mapy.com/v1';
 
@@ -42,6 +43,71 @@ export async function searchPlaces(query, near = null) {
     ...regional(it),
   })).filter((i) => i.lat != null && i.lon != null);
 }
+
+/* ---------------- OpenStreetMap ---------------- */
+
+// Photon, a free search over OpenStreetMap data run by komoot. It knows rocks,
+// springs and viewpoints that Mapy.com's search doesn't, and needs no key. It is
+// offered for reasonable use only and drops clients that ask too often, so ask
+// it once the typing has stopped, never for every letter.
+const PHOTON = 'https://photon.komoot.io/api/';
+const KINDS = ['viewpoint', 'rock', 'stone', 'peak', 'cliff', 'cave_entrance', 'spring', 'waterfall', 'castle', 'ruins', 'museum', 'attraction', 'memorial'];
+
+let osmStop = null;
+
+export async function searchOsm(query, near = null) {
+  const url = `${PHOTON}?q=${encodeURIComponent(query.slice(0, 150))}&limit=8`
+    + (getLang() === 'en' ? '&lang=en' : '') // Czech isn't offered: local names come back
+    + (near ? `&lat=${near.lat.toFixed(1)}&lon=${near.lng.toFixed(1)}&zoom=8` : '');
+  osmStop?.abort(); // only the newest search matters
+  const stop = osmStop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 8000);
+  let data;
+  try {
+    const res = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+  const out = [];
+  for (const f of Array.isArray(data?.features) ? data.features : []) {
+    const p = f?.properties || {};
+    const at = f?.geometry?.coordinates;
+    const [lon, lat] = Array.isArray(at) ? at : [];
+    if (typeof lat !== 'number' || typeof lon !== 'number') continue;
+    const street = [text(p.street), text(p.housenumber)].filter(Boolean).join(' ');
+    const name = text(p.name) || street;
+    if (!name || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) continue;
+    // the same thing is often on the map twice, as a point and as an outline
+    if (out.some((o) => sameSpot(o, { name, lat, lon }))) continue;
+    const code = /^[a-z]{2}$/i.test(text(p.countrycode)) ? p.countrycode.toUpperCase() : null;
+    const country = (code && countryName(code)) || text(p.country) || null;
+    const town = text(p.city) || (['city', 'town', 'village'].includes(p.osm_value) ? name : '');
+    out.push({
+      name,
+      lat,
+      lon,
+      sub: [KINDS.includes(p.osm_value) ? t(`osm_${p.osm_value}`) : '', town === name ? '' : town, text(p.state) || text(p.county), code === 'CZ' ? '' : country]
+        .filter(Boolean).join(' · '),
+      municipality: town || null,
+      district: text(p.county) || null,
+      region: text(p.state) || null,
+      country,
+      countryCode: code,
+    });
+  }
+  return out;
+}
+
+function countryName(code) {
+  try { return new Intl.DisplayNames([getLang()], { type: 'region' }).of(code); } catch { return null; }
+}
+
+export const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export const sameSpot = (a, b) => plain(a.name) === plain(b.name) && metres(a, b) < 200;
 
 // Best effort: name and region for a point. Returns {} when offline or without a key.
 export async function reverseGeocode(lat, lon) {
