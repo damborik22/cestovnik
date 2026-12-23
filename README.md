@@ -78,3 +78,13 @@ the new version.
 | `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |
 
 Map data © Seznam.cz a.s. and others, © OpenStreetMap contributors.
+
+## License
+
+Cestovník is free software, released under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
+You may use, study, change and share it. If you distribute a changed version, or run one as a
+network service, you must publish its source code under the same licence.
+
+The name "Cestovník" and its logo are not covered by this licence. Forks must use a different name and icon.
+
+Third-party code in `vendor/` keeps its own licence: Leaflet (BSD-2-Clause), pmtiles and protomaps-leaflet (BSD-3-Clause).
