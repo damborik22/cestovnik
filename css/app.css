@@ -355,12 +355,20 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 }
 .pin-body span { color: #fff; font-size: 14px; line-height: 1; }
 .pin-body i.dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; display: block; }
-.pin-visited .pin-body { background: #1e6fd9; }
-.pin-wish .pin-body { background: #2e9e4f; }
 .pin-search .pin-body { background: #4a4a52; }
-.pin-cat .pin-body { border-color: var(--pc); border-width: 3px; }
+/* the thin dark line keeps white and yellow pins visible on the pale map */
+.pin-cat .pin-body {
+  background: var(--c); border-color: var(--c); border-width: 3px;
+  box-shadow: 0 0 0 1px rgba(40, 40, 48, .6), 0 1px 4px rgba(0, 0, 0, .45);
+}
+.pin-cat .pin-body::before {
+  content: ''; position: absolute; left: 50%; bottom: -10px; margin-left: -7px;
+  border: 7px solid transparent; border-top-color: rgba(40, 40, 48, .6); border-bottom: 0;
+}
+.pin-cat .pin-body span { color: var(--ink); }
+.pin-cat .pin-body i.dot { background: var(--ink); }
 .leaflet-container .leaflet-marker-pane .pin-cat .pin-body img { width: 26px !important; height: 26px !important; }
-.pin-cat .pin-body::after { border-top-color: var(--pc); }
+.pin-cat .pin-body::after { border-top-color: var(--c); }
 .pin-body .pin-icon { font-size: 16px; line-height: 1; }
 
 /* ---------- categories ---------- */
@@ -370,10 +378,13 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .cat-chip {
   flex: none; border: 1.5px solid var(--c); background: transparent; color: var(--fg, #222);
   border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 14px; white-space: nowrap;
+  box-shadow: 0 0 0 1px var(--ring, transparent);
 }
-.cat-chip.on { background: var(--c); color: #fff; }
+.cat-chip.on { background: var(--c); color: var(--ink, #fff); }
+/* chosen white would look the same as not chosen */
+#edit-cats .cat-chip.on::before { content: '✓ '; font-weight: 700; }
 .cat-chip small { opacity: .75; margin-left: 2px; }
-.chip-cat { margin-right: 4px; }
+
 #btn-list, #btn-filter { position: relative; }
 #btn-list.filtered::after, #btn-filter.filtered::after {
   content: ''; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px;
@@ -409,6 +420,8 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
   border-radius: 10px;
   color: #fff;
 }
+/* after .chip, whose white text it replaces */
+.chip-cat { margin: 0 4px 4px 0; background: var(--c); color: var(--ink); box-shadow: 0 0 0 1px var(--ring, transparent); }
 .chip-visited { background: #1e6fd9; }
 .chip-wish { background: #2e9e4f; }
 
@@ -585,6 +598,7 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .regs { display: flex; flex-wrap: wrap; gap: 6px; }
 .reg { font-size: 13px; padding: 4px 9px; border-radius: 10px; background: rgba(127, 127, 127, 0.12); color: var(--muted); }
 .reg.on { background: #1e6fd9; color: #fff; }
+.reg.reg-cat { background: var(--c); color: var(--ink); box-shadow: 0 0 0 1px var(--ring, transparent); }
 .years { display: grid; gap: 4px; }
 .yr { display: grid; grid-template-columns: 44px 1fr 28px; align-items: center; gap: 8px; font-size: 13px; }
 .yr i { display: block; height: 8px; border-radius: 4px; background: #1e6fd9; }
@@ -641,13 +655,13 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   border: none; background: none; color: var(--fg); font: inherit; font-size: 16px; text-align: left;
   border-bottom: 1px solid rgba(127,127,127,.15);
 }
-.filter-row .f-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; }
+.filter-row .f-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; box-shadow: 0 0 0 1px var(--ring, transparent); }
 .filter-row .f-label { flex: 1; }
 .filter-row small { color: var(--muted); }
 .filter-row .switch { width: 44px; height: 26px; border-radius: 13px; background: rgba(127,127,127,.35); position: relative; flex: none; transition: background .15s; }
 .filter-row .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
-.filter-row.on .switch { background: var(--c); }
-.filter-row.on .switch::after { left: 21px; }
+.filter-row.on .switch { background: var(--c); box-shadow: inset 0 0 0 1px var(--ring, transparent); }
+.filter-row.on .switch::after { left: 21px; background: var(--knob, #fff); }
 .filter-row:not(.on) .f-label { color: var(--muted); }
 #list-filters { display: grid; grid-template-columns: 2fr 3fr; gap: 8px; margin-top: 10px; }
 #list-filters.hidden { display: none; }

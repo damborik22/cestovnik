@@ -7,7 +7,7 @@ import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from 
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
 import { mergePlaces } from './merge.js';
-import { CATEGORIES, placeCats, catLabel, category } from './categories.js';
+import { CATEGORIES, NO_CATEGORY, placeCats, catLabel, catStyle, category } from './categories.js';
 
 /* global L */
 
@@ -25,7 +25,7 @@ let filter = 'all';
 // What is switched off in the filter: categories (ids, plus NONE for places
 // without one) and the statuses ('_visited', '_wish').
 // Kept on the phone so the map looks the same next time.
-const NONE = '_none';
+const NONE = NO_CATEGORY.id;
 const STATUSES = ['visited', 'wish'];
 let hiddenCats = new Set();
 try {
@@ -113,15 +113,15 @@ async function refresh() {
   for (const p of places) {
     const thumb = summary.get(p.id)?.thumb;
     if (!onMap(p)) continue;
-    // with a category the circle takes its colour (visited places show their photo)
+    // the circle takes the colour of the main category (visited places show their photo)
     const main = placeCats(p)[0];
     const inner = thumb
       ? `<img src="${tracked(pinUrls, thumb)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'dot'}))">`
       : main ? `<span class="pin-icon">${main.icon}</span>`
         : (p.status === 'wish' ? '<span>★</span>' : '<i class="dot"></i>');
     const icon = L.divIcon({
-      className: `pin pin-${p.status}${main ? ' pin-cat' : ''}`,
-      html: `<div class="pin-body"${main ? ` style="background:${main.color};--pc:${main.color}"` : ''}>${inner}</div>`,
+      className: `pin pin-${p.status} pin-cat`,
+      html: `<div class="pin-body" style="${catStyle(main || NO_CATEGORY)}">${inner}</div>`,
       iconSize: [36, 44],
       iconAnchor: [18, 42],
     });
@@ -168,7 +168,7 @@ async function showPlace(id) {
   el.innerHTML = `
     <div class="detail-head">
       <span class="chip chip-${p.status}">${p.status === 'wish' ? t('status_wish') : t('status_visited')}</span>
-      ${placeCats(p).map((c) => `<span class="chip chip-cat" style="background:${c.color}">${c.icon} ${esc(catLabel(c))}</span>`).join('')}
+      ${placeCats(p).map((c) => `<span class="chip chip-cat" style="${catStyle(c)}">${c.icon} ${esc(catLabel(c))}</span>`).join('')}
       <h2>${esc(p.name) || t('unnamed')}</h2>
       <p class="muted">${esc([visitDates(p), regionLine(p)].filter(Boolean).join(' · '))}</p>
     </div>
@@ -359,7 +359,7 @@ function renderDraftCats() {
   el.innerHTML = CATEGORIES.map((c) => {
     const on = draftCats.includes(c.id);
     return `<button type="button" class="cat-chip${on ? ' on' : ''}" data-id="${c.id}"
-      style="--c:${c.color}">${c.icon} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
+      style="${catStyle(c)}">${c.icon} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
   }).join('');
   el.querySelectorAll('.cat-chip').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.id;
@@ -1117,13 +1117,13 @@ function renderFilter() {
     const ids = (p.categories || []).filter((id) => category(id));
     (ids.length ? ids : [NONE]).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
   });
-  const rows = [...CATEGORIES.map((c) => ({ id: c.id, icon: c.icon, color: c.color, label: catLabel(c) })),
-    { id: NONE, icon: '●', color: '#1e6fd9', label: t('no_category') }];
+  const rows = [...CATEGORIES.map((c) => ({ ...c, label: catLabel(c) })),
+    { ...NO_CATEGORY, id: NONE, label: t('no_category') }];
   const statusRows = [{ id: '_visited', icon: '●', color: '#1e6fd9', label: t('status_visited') },
     { id: '_wish', icon: '★', color: '#2e9e4f', label: t('status_wish') }];
   const el = $('#filter-list');
   const row = (r) => `
-    <button type="button" class="filter-row${hiddenCats.has(r.id) ? '' : ' on'}" data-id="${r.id}" style="--c:${r.color}">
+    <button type="button" class="filter-row${hiddenCats.has(r.id) ? '' : ' on'}" data-id="${r.id}" style="${catStyle(r)}">
       <i class="f-dot"></i><span class="f-label">${r.icon} ${esc(r.label)}</span>
       <small>${counts.get(r.id) || 0}</small><span class="switch"></span>
     </button>`;
