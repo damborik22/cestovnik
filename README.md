@@ -75,6 +75,7 @@ the new version.
 | `ios/App/Share/`, `ios/App/Shared/` | "Cestovník" in the iPhone's share menu, and the inbox it shares with the app |
 | `ios/ci/selftest.js` | Test run inside the app in the simulator by CI |
 | `sw.js` | Offline copy of the app itself (map tiles are not cached: Mapy.com terms forbid it) |
+| `icons/` | `logo.svg` is the logo's master; the PNGs here, the iOS `AppIcon` and the iOS `Splash` images are drawn from it |
 | `vendor/` | Leaflet 1.9.4, pmtiles, protomaps-leaflet |
 
 Map data © Seznam.cz a.s. and others, © OpenStreetMap contributors.
