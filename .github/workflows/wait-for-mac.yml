@@ -3,8 +3,8 @@ name: Wait for a Mac
 # GitHub gives up on a job when no Mac is free within 15 minutes. This
 # restarts a TestFlight release whose jobs were dropped for that reason, and
 # only for that reason, until a Mac turns up. A failed build or test, or a
-# release cancelled by hand, is left alone. The upload still waits for the
-# approval of the testflight environment, after every restart as well.
+# release cancelled by hand, is left alone. The approval at the start of the
+# release is a separate job that has already passed, so it isn't asked again.
 #
 # To stop it: cancel this run, then the release.
 
