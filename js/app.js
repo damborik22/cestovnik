@@ -12,7 +12,7 @@ import { initShared } from './shared.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.11.2';
+export const APP_VERSION = '0.12.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -49,7 +49,7 @@ function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => s.cl
 document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared'].includes(sheet.id)) closeSheets(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-shared', 'sheet-near'].includes(sheet.id)) closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 

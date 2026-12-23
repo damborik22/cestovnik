@@ -615,7 +615,8 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   display: flex; align-items: center; justify-content: center; }
 #bulk-list .bk-thumb img { width: 100%; height: 100%; object-fit: cover; }
 #bulk-list .bk-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
-#bulk-list .bk-name, #bulk-list .bk-cat { font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 8px;
+#bulk-list .bk-main .hidden { display: none; }
+#bulk-list .bk-name, #bulk-list .bk-cat, #bulk-list .bk-join { font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 8px;
   border: 1px solid rgba(127,127,127,.35); background: var(--card); color: var(--fg); width: 100%; box-sizing: border-box; }
 #bulk-list small { color: var(--muted); font-size: 13px; }
 .bk-dupe { color: #e8590c; font-weight: 600; }
@@ -624,7 +625,7 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
 #bulk-progress progress { width: 100%; }
 
 /* ---------- category filter ---------- */
-#filter-list { display: grid; gap: 2px; margin-bottom: 12px; }
+#filter-list { display: grid; gap: 2px; margin: 10px 0 12px; }
 .filter-row {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 4px;
   border: none; background: none; color: var(--fg); font: inherit; font-size: 16px; text-align: left;
@@ -689,7 +690,7 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
 li.on .tick { background: var(--brand); border-color: var(--brand); }
 li.on .tick::after { content: '✓'; }
 #btn-trip-new { width: 100%; margin-top: 10px; }
-#edit-trip-new { margin-top: 8px; }
+#edit-trip-new, #bulk-trip-new { margin-top: 8px; }
 #trip-bar {
   position: absolute; z-index: 900; top: calc(70px + var(--safe-top)); left: 12px;
   max-width: calc(100% - 24px); display: flex; background: var(--brand); color: #fff;
@@ -701,4 +702,4 @@ li.on .tick::after { content: '✓'; }
 #trip-bar-close { flex: none; border-left: 1px solid rgba(255, 255, 255, 0.35) !important; }
 .visit-chips { margin: 0 0 14px; }
 .visit-head { margin: 18px 0 8px; font-size: 16px; }
-#filter-list h3 { margin: 14px 4px 2px; font-size: 14px; color: var(--muted); }
+#sheet-filter h3 { margin: 14px 4px 2px; font-size: 14px; color: var(--muted); }

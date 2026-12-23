@@ -6,7 +6,8 @@ import * as store from './store.js';
 import { sharedIds, takeShared } from './files.js';
 import { readPhotoInfo } from './photos.js';
 import { addFromPhotos, addPhotosToPlace } from './diary.js';
-import { startBulk, groupPhotos, metres } from './bulk.js';
+import { startBulk, groupPhotos } from './bulk.js';
+import { metres } from './geo.js';
 
 const $ = (sel) => document.querySelector(sel);
 const NEAR_M = 2000;

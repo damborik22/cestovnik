@@ -244,6 +244,7 @@ export async function restoreBackup(files, onProgress) {
       }
     }
   }
+  await store.followMerged();
   for (const { parts, seen } of seenParts.values()) {
     for (let i = 1; i <= parts; i++) if (!seen.has(i)) result.missingParts.push(`${i}/${parts}`);
   }

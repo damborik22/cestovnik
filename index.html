@@ -54,7 +54,7 @@
     </div>
   </div>
 
-  <!-- Shown while the map shows one trip only -->
+  <!-- Shown while the map shows one trip or one year only -->
   <div id="trip-bar" class="hidden">
     <button id="trip-bar-name"></button>
     <button id="trip-bar-close" data-i18n-title="trip_show_all" aria-label="Show all places">✕</button>
@@ -84,6 +84,8 @@
   <div id="sheet-filter" class="sheet hidden" role="dialog">
     <div class="sheet-card">
       <h2 data-i18n="filter">Filtr míst</h2>
+      <h3 data-i18n="year_filter">Rok</h3>
+      <div id="filter-years" class="cat-chips"></div>
       <div id="filter-list"></div>
       <div class="row-actions">
         <button id="btn-filter-none" class="btn-secondary" data-i18n="filter_none">Skrýt kategorie</button>
@@ -195,7 +197,30 @@
         <a id="btn-detail-nav" class="btn-secondary" target="_blank" rel="noopener" data-i18n="navigate">Navigovat</a>
         <button id="btn-detail-edit" class="btn-primary" data-i18n="edit">Upravit</button>
       </div>
+      <button id="btn-detail-merge" class="btn-close" data-i18n="merge_btn">Sloučit s jiným místem…</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
+    </div>
+  </div>
+
+  <!-- Adding something close to a place that is already on the map -->
+  <div id="sheet-near" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="near_title">Není to stejné místo?</h2>
+      <p class="muted" data-i18n="near_info">Tady blízko už něco máš. Klepni na místo a přidá se k němu.</p>
+      <ul id="near-list" class="place-list"></ul>
+      <button id="btn-near-new" class="btn-primary" data-i18n="near_new">Nové místo</button>
+      <button id="btn-near-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
+    </div>
+  </div>
+
+  <!-- Merge: which place to join into the open one -->
+  <div id="sheet-merge" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="merge_title">Sloučit s jiným místem</h2>
+      <p id="merge-info" class="muted"></p>
+      <label class="field"><input id="merge-find" type="search" autocomplete="off" autocorrect="off" data-i18n-ph="trip_find_ph" data-i18n-title="trip_find_ph" aria-label="Najít místo"></label>
+      <ul id="merge-list" class="place-list"></ul>
+      <button id="btn-merge-cancel" class="btn-close" data-i18n="cancel">Zrušit</button>
     </div>
   </div>
 
@@ -253,11 +278,11 @@
       <h2 data-i18n="bulk_title">Import starých výletů z fotek</h2>
       <p id="bulk-summary" class="muted"></p>
       <p id="bulk-size" class="muted"></p>
-      <label class="field">
+      <div class="field">
         <span data-i18n="bulk_trip">Spojit do výletu (nepovinné)</span>
-        <input id="bulk-trip" type="text" list="bulk-trips" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
-        <datalist id="bulk-trips"></datalist>
-      </label>
+        <select id="bulk-trip" data-i18n-title="trip" aria-label="Výlet"></select>
+        <input id="bulk-trip-new" class="hidden" type="text" autocomplete="off" maxlength="80" data-i18n-ph="trip_name_ph">
+      </div>
       <div class="bulk-tools">
         <button id="btn-bulk-all" type="button" class="btn-mini" data-i18n="bulk_all">Vybrat vše</button>
         <button id="btn-bulk-none" type="button" class="btn-mini" data-i18n="bulk_none">Zrušit výběr</button>

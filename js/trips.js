@@ -3,6 +3,7 @@
 // trip exists as long as a visit belongs to it.
 import * as store from './store.js';
 import { visitsOf, visitFields } from './visits.js';
+import { t } from './i18n.js';
 
 export const cleanTrip = (name) => String(name || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 
@@ -34,6 +35,26 @@ export function matchTrip(places, name) {
   const wanted = cleanTrip(name);
   const same = allVisits(places).find((s) => s.visit.trip?.toLowerCase() === wanted.toLowerCase());
   return same ? same.visit.trip : wanted;
+}
+
+// The menu of trips; its last choice opens a field for the name of a new one.
+export function fillTripMenu(sel, input, names, chosen = null) {
+  sel.replaceChildren(new Option(t('trip_none'), ''), ...names.map((n) => new Option(n, n)),
+    new Option(t('trip_new_option')));
+  sel.selectedIndex = chosen ? names.indexOf(chosen) + 1 : 0;
+  input.value = '';
+  input.classList.add('hidden');
+}
+const newTripChosen = (sel) => sel.selectedIndex === sel.options.length - 1;
+export function initTripMenu(sel, input) {
+  sel.addEventListener('change', () => {
+    input.classList.toggle('hidden', !newTripChosen(sel));
+    if (newTripChosen(sel)) input.focus();
+  });
+}
+// The trip chosen in the menu, or null.
+export function chosenTrip(sel, input, places) {
+  return (newTripChosen(sel) ? matchTrip(places, input.value) : sel.value) || null;
 }
 
 // Makes the visits in `keys` the stops of the trip; others in `oldName` leave it.

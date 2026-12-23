@@ -113,3 +113,15 @@ function angle(part) {
   const v = n[0] + (n[1] || 0) / 60 + (n[2] || 0) / 3600;
   return /^\s*-/.test(part) ? -v : v;
 }
+
+export const NEAR_M = 300; // places this close may well be one and the same
+
+// Distance between two points { lat, lon }.
+export function metres(a, b) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
