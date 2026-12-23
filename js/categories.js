@@ -17,7 +17,7 @@ export const CATEGORIES = [
   { id: 'view', icon: '🔭', color: '#d9a000', cs: 'Výhledy', en: 'Views' },
   { id: 'castle', icon: '🏰', color: '#64b6db', cs: 'Hrady a zámky', en: 'Castles & chateaux' },
   { id: 'town', icon: '⛪', color: '#d0578a', ink: '#fff', cs: 'Města a památky', en: 'Towns & sights' },
-  { id: 'museum', icon: '🏛️', color: '#ff8432', cs: 'Muzea a galerie', en: 'Museums & galleries' },
+  { id: 'museum', icon: '🏛️', color: '#ff8432', cs: 'Muzea a divadla', en: 'Museums & theatres' },
   { id: 'water', icon: '💧', color: '#0c8599', cs: 'Voda a koupání', en: 'Water & swimming' },
   { id: 'kids', icon: '🐤', svg: DUCK, color: '#d05353', cs: 'Pro děti', en: 'For kids' },
   { id: 'stay', icon: '🛏️', color: '#9b9b9b', cs: 'Ubytování', en: 'Accommodation' },
