@@ -7,7 +7,7 @@ import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from 
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
 import { mergePlaces } from './merge.js';
-import { CATEGORIES, NO_CATEGORY, placeCats, catLabel, catStyle, category } from './categories.js';
+import { CATEGORIES, NO_CATEGORY, placeCats, catLabel, catStyle, catIcon, category } from './categories.js';
 
 /* global L */
 
@@ -117,7 +117,7 @@ async function refresh() {
     const main = placeCats(p)[0];
     const inner = thumb
       ? `<img src="${tracked(pinUrls, thumb)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'dot'}))">`
-      : main ? `<span class="pin-icon">${main.icon}</span>`
+      : main ? `<span class="pin-icon">${catIcon(main)}</span>`
         : (p.status === 'wish' ? '<span>★</span>' : '<i class="dot"></i>');
     const icon = L.divIcon({
       className: `pin pin-${p.status} pin-cat`,
@@ -168,7 +168,7 @@ async function showPlace(id) {
   el.innerHTML = `
     <div class="detail-head">
       <span class="chip chip-${p.status}">${p.status === 'wish' ? t('status_wish') : t('status_visited')}</span>
-      ${placeCats(p).map((c) => `<span class="chip chip-cat" style="${catStyle(c)}">${c.icon} ${esc(catLabel(c))}</span>`).join('')}
+      ${placeCats(p).map((c) => `<span class="chip chip-cat" style="${catStyle(c)}">${catIcon(c)} ${esc(catLabel(c))}</span>`).join('')}
       <h2>${esc(p.name) || t('unnamed')}</h2>
       <p class="muted">${esc([visitDates(p), regionLine(p)].filter(Boolean).join(' · '))}</p>
     </div>
@@ -359,7 +359,7 @@ function renderDraftCats() {
   el.innerHTML = CATEGORIES.map((c) => {
     const on = draftCats.includes(c.id);
     return `<button type="button" class="cat-chip${on ? ' on' : ''}" data-id="${c.id}"
-      style="${catStyle(c)}">${c.icon} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
+      style="${catStyle(c)}">${catIcon(c)} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
   }).join('');
   el.querySelectorAll('.cat-chip').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.id;
@@ -548,7 +548,8 @@ async function saveDraft() {
       ...visitFields(used),
       notes: $('#edit-notes').value.trim(),
       status,
-      categories: [...draftCats],
+      // removed categories stay with the place, unseen
+      categories: [...draftCats, ...(draft.categories || []).filter((id) => !category(id))],
       coverPhotoId: coverId(),
     });
     // from here on a retried save updates this place instead of creating another
@@ -1124,7 +1125,7 @@ function renderFilter() {
   const el = $('#filter-list');
   const row = (r) => `
     <button type="button" class="filter-row${hiddenCats.has(r.id) ? '' : ' on'}" data-id="${r.id}" style="${catStyle(r)}">
-      <i class="f-dot"></i><span class="f-label">${r.icon} ${esc(r.label)}</span>
+      <i class="f-dot"></i><span class="f-label">${catIcon(r)} ${esc(r.label)}</span>
       <small>${counts.get(r.id) || 0}</small><span class="switch"></span>
     </button>`;
   el.innerHTML = `${statusRows.map(row).join('')}<h3>${t('categories')}</h3>${rows.map(row).join('')}`;

@@ -356,7 +356,7 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .pin-body span { color: #fff; font-size: 14px; line-height: 1; }
 .pin-body i.dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; display: block; }
 .pin-search .pin-body { background: #4a4a52; }
-/* the thin dark line keeps white and yellow pins visible on the pale map */
+/* the thin dark line keeps pale pins visible on the pale map */
 .pin-cat .pin-body {
   background: var(--c); border-color: var(--c); border-width: 3px;
   box-shadow: 0 0 0 1px rgba(40, 40, 48, .6), 0 1px 4px rgba(0, 0, 0, .45);
@@ -372,6 +372,8 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 .pin-body .pin-icon { font-size: 16px; line-height: 1; }
 
 /* ---------- categories ---------- */
+.cat-svg { width: 1.25em; height: 1.25em; vertical-align: -.25em; }
+.pin-icon .cat-svg { display: block; width: 20px; height: 20px; }
 .cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cat-scroll { flex-wrap: nowrap; overflow-x: auto; margin: 10px -16px 4px; padding: 0 16px 4px; scrollbar-width: none; }
 .cat-scroll::-webkit-scrollbar { display: none; }
@@ -381,7 +383,6 @@ body.moving .leaflet-marker-pane * { pointer-events: none !important; }
   box-shadow: 0 0 0 1px var(--ring, transparent);
 }
 .cat-chip.on { background: var(--c); color: var(--ink, #fff); }
-/* chosen white would look the same as not chosen */
 #edit-cats .cat-chip.on::before { content: '✓ '; font-weight: 700; }
 .cat-chip small { opacity: .75; margin-left: 2px; }
 
