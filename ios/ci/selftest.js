@@ -101,9 +101,10 @@
       const savedOne = await store.addPhoto({ ...one.meta, placeId: place.id }, one.file);
       await check(same(await (await store.getOriginal(savedOne.id)).arrayBuffer(), bytes(window.TEST_JPEG)), 'album original untouched');
       whole.photos.slice(1).forEach((p) => p.discard());
-      const running = files.importAlbum(album.id, () => files.cancelAlbum());
-      const stopped = await running;
-      await check(stopped.photos.length < 3, `album import can be cancelled ${stopped.photos.length}`);
+      await native.testAlbum({ file: 'album.jpg', title: 'Selftest long', copies: 60 });
+      const long = (await files.albums()).albums.find((x) => x.title === 'Selftest long');
+      const stopped = await files.importAlbum(long.id, () => files.cancelAlbum());
+      await check(stopped.photos.length < 60, `album import can be cancelled ${stopped.photos.length}`);
       stopped.photos.forEach((p) => p.discard());
       await check(await refused(files.importAlbum('nonsense')), 'refuses an unknown album');
     } else {

@@ -808,6 +808,13 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// PhotoKit has its own errors for a full phone, so the space is checked too.
+    private func isFull() -> Bool {
+        let values = try? support.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        guard let free = values?.volumeAvailableCapacityForImportantUsage else { return false }
+        return free < 50_000_000
+    }
+
     private func setImportingAlbum(_ on: Bool) {
         backupIO.async {
             self.importingAlbum = on
@@ -850,8 +857,8 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
                     job.call.resolve(photo)
                 case .failure(let error):
                     CAPLog.print("DiaryFiles: album photo failed", error)
-                    if Self.describe(error).hasPrefix("quota") { // the rest would fail too
-                        self.finishAlbum(job, error: error)
+                    if Self.describe(error).hasPrefix("quota") || self.isFull() { // the rest would fail too
+                        self.finishAlbum(job, error: CocoaError(.fileWriteOutOfSpace))
                         return
                     }
                     job.failed += 1
