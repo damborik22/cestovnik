@@ -14,7 +14,7 @@ import { renderGuide } from './guide.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.17.1';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -447,13 +447,12 @@ initDiary(map, banner)
   })
   .catch((e) => { console.error(e); banner(String(e), 8000); });
 
-backupOverdue().then((due) => { if (due && settings.mapyKey) banner(t('backup_reminder'), 6000); }).catch(() => {});
-
-if (!settings.mapyKey) {
-  banner(t('no_key'), 6000);
-} else if (!standalone && !isNative && /iPhone|iPad/.test(navigator.userAgent)) {
-  banner(t('install_hint'), 6000);
-}
+// One message at the start: the backup matters most.
+backupOverdue().catch(() => false).then((due) => {
+  if (due) banner(t('backup_reminder'), 6000);
+  else if (!settings.mapyKey) banner(t('no_key'), 6000);
+  else if (!standalone && !isNative && /iPhone|iPad/.test(navigator.userAgent)) banner(t('install_hint'), 6000);
+});
 
 // Ask the browser to keep our data (places, photos) even when space is low.
 // Safari grants this to home-screen apps.
