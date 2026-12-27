@@ -447,12 +447,13 @@ initDiary(map, banner)
   })
   .catch((e) => { console.error(e); banner(String(e), 8000); });
 
-// One message at the start: the backup matters most.
-backupOverdue().catch(() => false).then((due) => {
-  if (due) banner(t('backup_reminder'), 6000);
-  else if (!settings.mapyKey) banner(t('no_key'), 6000);
-  else if (!standalone && !isNative && /iPhone|iPad/.test(navigator.userAgent)) banner(t('install_hint'), 6000);
-});
+if (!settings.mapyKey) {
+  banner(t('no_key'), 6000);
+} else if (!standalone && !isNative && /iPhone|iPad/.test(navigator.userAgent)) {
+  banner(t('install_hint'), 6000);
+}
+// more important than the hints above, so it takes their place
+backupOverdue().then((due) => { if (due) banner(t('backup_reminder'), 6000); }).catch(() => {});
 
 // Ask the browser to keep our data (places, photos) even when space is low.
 // Safari grants this to home-screen apps.
