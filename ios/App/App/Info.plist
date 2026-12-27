@@ -35,6 +35,10 @@
 	<string>Poloha se používá jen při otevřené aplikaci: ukáže na mapě, kde právě jste, a pomůže přidat místo tam, kde stojíte. / Location is used only while the app is open, to show where you are on the map and help you add a place where you stand.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ukáže na mapě, kde právě jste, a pomůže přidat místo tam, kde stojíte. / Shows where you are on the map and helps you add a place where you stand.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Potřebné jen pro import celého alba: ukáže vaše alba a zkopíruje fotky z toho, které vyberete, do deníku v telefonu. / Needed only to import a whole album: shows your albums and copies photos from the one you choose into the diary on your phone.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -148,6 +148,7 @@
           <span>📷 <span data-i18n="bulk_pick">Vybrat fotky</span></span>
           <input id="bulk-input" type="file" accept="image/*" multiple hidden>
         </label>
+        <button id="btn-album" type="button" class="btn-secondary hidden"><span>🖼️ <span data-i18n="album_pick">Celé album</span></span></button>
       </div>
 
       <div class="field">
@@ -284,6 +285,18 @@
       </label>
       <button id="btn-shared-later" class="btn-close" data-i18n="shared_later">Později</button>
       <button id="btn-shared-discard" class="btn-danger" data-i18n="shared_discard">Nepřidávat</button>
+    </div>
+  </div>
+
+  <!-- Import of a whole album -->
+  <div id="sheet-album" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="album_title">Import celého alba</h2>
+      <p id="album-info" class="muted"></p>
+      <button id="btn-album-settings" class="btn-primary hidden" data-i18n="album_settings">Otevřít nastavení iPhonu</button>
+      <div id="album-list"></div>
+      <div id="album-progress" class="hidden"><progress max="1" value="0"></progress><span></span></div>
+      <button id="btn-album-close" class="btn-close" data-i18n="cancel">Zrušit</button>
     </div>
   </div>
 

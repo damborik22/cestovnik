@@ -42,10 +42,13 @@ export function photoFile(id, type) {
   return `${id}.${TYPES[type] || 'bin'}`;
 }
 
-let folder = null; // changes with app updates, so ask once per start
+let info = null; // the folder changes with app updates, so ask once per start
+function phoneInfo() {
+  info ??= native.info().catch((e) => { info = null; throw e; });
+  return info;
+}
 async function photoUrl(file) {
-  folder ??= native.info().then((r) => r.photos).catch((e) => { folder = null; throw e; });
-  return window.Capacitor.convertFileSrc(`${await folder}/${file}`);
+  return window.Capacitor.convertFileSrc(`${(await phoneInfo()).photos}/${file}`);
 }
 
 // Adds a Blob to the end of a staged file; returns the new size.
@@ -143,6 +146,15 @@ export class PickedPhoto {
 // Opens the photo picker. Resolves to { photos, failed } once all are copied.
 export const pickPhotos = (onProgress) => collect('pickPhotos', onProgress);
 
+// Whole albums: the system picker has no "select all", so the app reads them
+// itself, with the user's permission. albums() asks for it and resolves to
+// { access: 'all' | 'limited' | 'denied', albums: [{ id, title, count }] }.
+export const hasAlbums = async () => hasFiles && !!(await phoneInfo()).albums;
+export const albums = () => native.albums();
+export const importAlbum = (id, onProgress) => collect('importAlbum', onProgress, { id });
+export const cancelAlbum = () => native.cancelAlbum(); // importAlbum then resolves with what it has
+export const openPhoneSettings = () => native.openSettings();
+
 // Photos sent from the share menu of another app: ids of those waiting, and
 // all of them as PickedPhotos (same result as pickPhotos).
 let warned = false;
@@ -156,11 +168,15 @@ export async function sharedIds() {
 }
 export const takeShared = (onProgress) => collect('takeShared', onProgress);
 
-function collect(method, onProgress) {
+function collect(method, onProgress, options = {}) {
   return new Promise((resolve, reject) => {
     const photos = [];
-    native[method]({}, (r, err) => {
-      if (err) { reject(new Error(err.message || String(err))); return; }
+    native[method](options, (r, err) => {
+      if (err) {
+        photos.forEach((p) => p.release());
+        reject(new Error(err.message || String(err)));
+        return;
+      }
       if (!r) return;
       if (r.done) { resolve({ photos, failed: r.failed || 0 }); return; }
       photos.push(new PickedPhoto(r));

@@ -62,6 +62,7 @@ the new version.
 | `js/store.js` | IndexedDB: places and photos (the only storage module); in the installed app original photos are files |
 | `js/files.js` | Installed app only: photo files, photo picker, share sheet, map file (native `DiaryFiles` plugin) |
 | `js/photos.js` | Photo import: original kept, thumbnail, EXIF date and GPS |
+| `js/album.js` | Installed app only: import of a whole album (asks for access to the photo library) |
 | `js/shared.js` | Installed app only: what to do with photos sent from the share menu |
 | `js/backup.js`, `js/zip.js` | Backup to .zip (one file in the app, parts in the browser) and restore |
 | `js/stats.js` | Travel stats |

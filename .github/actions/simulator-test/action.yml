@@ -44,8 +44,12 @@ runs:
       run: |
         set -euo pipefail
         sips -s format heic ios/ci/test-photo.jpg --out "$RUNNER_TEMP/test.heic" || echo "no HEIC sample"
+        # the test makes an album in the simulator's library and imports it
+        access=false
+        if xcrun simctl privacy booted grant photos com.cestovnik.app; then access=true; else echo "::warning::No access to photos, album import is not tested"; fi
         test="$RUNNER_TEMP/selftest.js"
         {
+          echo "window.PHOTO_ACCESS=$access;"
           echo "window.TEST_JPEG='$(base64 -i ios/ci/test-photo.jpg | tr -d '\n')';"
           if [ -s "$RUNNER_TEMP/test.heic" ]; then echo "window.TEST_HEIC='$(base64 -i "$RUNNER_TEMP/test.heic" | tr -d '\n')';"; fi
           cat ios/ci/selftest.js
