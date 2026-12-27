@@ -67,6 +67,7 @@ the new version.
 | `js/stats.js` | Travel stats |
 | `js/geo.js` | Mapy.com search and reverse geocoding; places Mapy.com doesn't know are looked up in OpenStreetMap through [Photon](https://photon.komoot.io) (only the search text and a rough map position are sent) |
 | `js/settings.js` | Settings in localStorage |
+| `js/guide.js`, `guide.html` | User guide: in the app (Settings) and as a page to send to people, with how to install |
 | `js/i18n.js` | Czech and English strings |
 | `js/offline.js` | Offline map download (IndexedDB, or a file in the installed app) and PMTiles layer |
 | `js/native.js` | What differs in the iOS app (site URLs, native plugins) |

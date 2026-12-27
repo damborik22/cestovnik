@@ -737,3 +737,29 @@ li.on .tick::after { content: '✓'; }
 .visit-chips { margin: 0 0 14px; }
 .visit-head { margin: 18px 0 8px; font-size: 16px; }
 #sheet-filter h3 { margin: 14px 4px 2px; font-size: 14px; color: var(--muted); }
+
+/* ---------- guide (in the app and on guide.html) ---------- */
+
+.guide details { border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.guide summary { padding: 14px 0; font-size: 17px; font-weight: 600; cursor: pointer; }
+.guide details[open] summary { color: var(--brand); }
+.g-body { padding-bottom: 10px; line-height: 1.5; }
+.g-body p { margin: 0 0 10px; }
+.g-body ol, .g-body ul { margin: 0 0 10px; padding-left: 22px; }
+.g-body li { margin-bottom: 8px; }
+.g-body a { color: var(--brand); }
+/* names of buttons in the app */
+.g-body q { quotes: none; font-weight: 600; }
+.g-btn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  vertical-align: -7px; background: rgba(127, 127, 127, 0.2); color: var(--fg);
+}
+.g-btn.g-add { background: var(--brand); color: #fff; }
+.g-btn svg { width: 16px; height: 16px; }
+.g-note { padding: 10px 12px; border-radius: 10px; background: rgba(230, 140, 0, 0.15); }
+
+html:has(.guide-page), .guide-page { height: auto; overflow: visible; }
+.guide-page main { max-width: 640px; margin: 0 auto; padding: calc(24px + var(--safe-top)) 18px calc(40px + var(--safe-bottom)); }
+.guide-page header { text-align: center; margin-bottom: 16px; }
+.guide-page header img { border-radius: 14px; }
+.guide-page h1 { margin: 8px 0 16px; font-size: 28px; }

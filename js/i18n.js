@@ -2,6 +2,7 @@
 const STRINGS = {
   cs: {
     layers: 'Styl mapy', my_location: 'Moje poloha', settings: 'Nastavení',
+    guide: 'Návod', guide_open: 'Otevřít návod', guide_info: 'Jak přidávat místa, zálohovat a co dělat, když něco nejde.',
     map_style: 'Styl mapy', close: 'Zavřít', save: 'Uložit', saved: 'Uloženo',
     api_key: 'Mapy.com API klíč', language: 'Jazyk', storage: 'Úložiště',
     api_key_help: 'Zdarma na <a href="https://developer.mapy.com/" target="_blank" rel="noopener">developer.mapy.com</a>. Klíč zůstává jen v tomto telefonu.',
@@ -129,6 +130,7 @@ const STRINGS = {
   },
   en: {
     layers: 'Map style', my_location: 'My location', settings: 'Settings',
+    guide: 'Guide', guide_open: 'Open the guide', guide_info: 'How to add places, make backups and what to do when something goes wrong.',
     map_style: 'Map style', close: 'Close', save: 'Save', saved: 'Saved',
     api_key: 'Mapy.com API key', language: 'Language', storage: 'Storage',
     api_key_help: 'Free at <a href="https://developer.mapy.com/" target="_blank" rel="noopener">developer.mapy.com</a>. The key stays on this phone only.',
@@ -257,14 +259,15 @@ const STRINGS = {
 };
 
 let lang = localStorage.getItem('lang') || (navigator.language || 'cs').slice(0, 2);
-if (!STRINGS[lang]) lang = 'cs';
+if (!Object.hasOwn(STRINGS, lang)) lang = 'cs';
 
 export function getLang() { return lang; }
 
-export function setLang(l) {
-  if (!STRINGS[l]) return;
+// keep: false for a language that only a link asked for
+export function setLang(l, keep = true) {
+  if (!Object.hasOwn(STRINGS, l)) return;
   lang = l;
-  localStorage.setItem('lang', l);
+  if (keep) localStorage.setItem('lang', l);
   applyI18n();
 }
 
