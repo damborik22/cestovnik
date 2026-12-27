@@ -640,6 +640,10 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
 .cat-hint { display: block; margin-top: 6px; font-size: 12px; }
 
 /* ---------- bulk import ---------- */
+#btn-album { margin-top: 8px; }
+#album-list { display: grid; gap: 8px; margin: 12px 0; }
+#album-list .option { display: flex; text-align: left; justify-content: space-between; gap: 12px; }
+#album-list small { color: var(--muted); flex: none; }
 .bulk-tools { display: flex; gap: 8px; margin: 4px 0 8px; }
 #bulk-list { list-style: none; margin: 0 0 12px; padding: 0; }
 #bulk-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid rgba(127,127,127,.18); }
@@ -654,9 +658,9 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   border: 1px solid rgba(127,127,127,.35); background: var(--card); color: var(--fg); width: 100%; box-sizing: border-box; }
 #bulk-list small { color: var(--muted); font-size: 13px; }
 .bk-dupe { color: #e8590c; font-weight: 600; }
-#bulk-progress { display: grid; gap: 4px; margin-bottom: 10px; font-size: 14px; }
-#bulk-progress.hidden { display: none; }
-#bulk-progress progress { width: 100%; }
+#bulk-progress, #album-progress { display: grid; gap: 4px; margin-bottom: 10px; font-size: 14px; }
+#bulk-progress.hidden, #album-progress.hidden { display: none; }
+#bulk-progress progress, #album-progress progress { width: 100%; }
 
 /* ---------- category filter ---------- */
 #filter-list { display: grid; gap: 2px; margin: 10px 0 12px; }

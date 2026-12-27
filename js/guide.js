@@ -96,7 +96,7 @@ const SECTIONS = [
     cs: ['Přidat staré výlety najednou', `
       <ol>
         <li>Otevři ${btn('settings')} Nastavení a najdi <q>Import starých výletů z fotek</q>.</li>
-        <li>Klepni na <q>Vybrat fotky</q> a vyber klidně celé album.</li>
+        <li>Klepni na <q>Celé album</q> a vyber album, vezmou se z něj všechny fotky. iPhone se poprvé zeptá na přístup k fotkám, povol plný přístup. Nebo klepni na <q>Vybrat fotky</q> a vyber je sám.</li>
         <li>Cestovník je sám rozdělí na místa podle dne a polohy. Projdi seznam, zkontroluj nebo doplň názvy a zruš zaškrtnutí u míst, která nechceš.</li>
         <li>Klepni na <q>Importovat vybraná místa</q>.</li>
       </ol>
@@ -104,7 +104,7 @@ const SECTIONS = [
     en: ['Adding many old trips at once', `
       <ol>
         <li>Open ${btn('settings')} Settings and find <q>Import old trips from photos</q>.</li>
-        <li>Tap <q>Choose photos</q> and pick as many as you like, even a whole album.</li>
+        <li>Tap <q>Whole album</q> and choose an album to take all its photos. The first time, the iPhone asks about access to your photos: allow full access. Or tap <q>Choose photos</q> and pick them yourself.</li>
         <li>Cestovník sorts them into places by day and position. Go through the list, check or fill in the names and untick what you don’t want.</li>
         <li>Tap <q>Import selected places</q>.</li>
       </ol>

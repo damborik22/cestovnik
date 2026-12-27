@@ -1,6 +1,8 @@
 import Capacitor
+import CoreLocation
 import Foundation
 import ImageIO
+import Photos
 import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
@@ -36,6 +38,10 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             .init(name: "writeDiary", returnType: CAPPluginReturnPromise),
             .init(name: "readDiary", returnType: CAPPluginReturnPromise),
             .init(name: "pickPhotos", returnType: CAPPluginReturnCallback),
+            .init(name: "albums", returnType: CAPPluginReturnPromise),
+            .init(name: "importAlbum", returnType: CAPPluginReturnCallback),
+            .init(name: "cancelAlbum", returnType: CAPPluginReturnPromise),
+            .init(name: "openSettings", returnType: CAPPluginReturnPromise),
             .init(name: "sharedIds", returnType: CAPPluginReturnPromise),
             .init(name: "takeShared", returnType: CAPPluginReturnCallback),
             .init(name: "removeShared", returnType: CAPPluginReturnPromise),
@@ -54,6 +60,7 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         ]
         #if DEBUG
         methods.append(.init(name: "testImport", returnType: CAPPluginReturnPromise))
+        methods.append(.init(name: "testAlbum", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testShare", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testBackup", returnType: CAPPluginReturnPromise))
         methods.append(.init(name: "testReport", returnType: CAPPluginReturnPromise))
@@ -71,6 +78,8 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     private let backupIO = DispatchQueue(label: "diary.backup")
     private var pickCall: CAPPluginCall?
     private var backupCall: CAPPluginCall?
+    private var albumImport: AlbumImport? // only touched on the main queue
+    private var importingAlbum = false // only touched on backupIO, for keepAwake
     private var backups: [String: ChosenBackup] = [:] // only touched on backupIO
     private lazy var session = URLSession(configuration: .ephemeral)
 
@@ -212,7 +221,10 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func info(_ call: CAPPluginCall) {
         run(call, on: io) {
             try self.prepareFolders()
-            return ["photos": self.photos.path]
+            var out: [String: Any] = ["photos": self.photos.path]
+            // albums hold HEIC originals, which iOS 16 web views can't show
+            if #available(iOS 17, *) { out["albums"] = true }
+            return out
         }
     }
 
@@ -415,9 +427,9 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// A locked phone would stop a long restore.
+    /// A locked phone would stop a long restore or album import.
     private func keepAwake() {
-        let busy = !backups.isEmpty
+        let busy = !backups.isEmpty || importingAlbum
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = busy }
     }
 
@@ -707,6 +719,184 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
         return out
     }
 
+    // MARK: - Whole albums
+
+    /// The system picker has no "select all" and can't be given one, so whole
+    /// albums are read from the photo library. That needs the user's
+    /// permission, which is asked for here and nowhere else.
+    private final class AlbumImport {
+        let call: CAPPluginCall
+        let assets: PHFetchResult<PHAsset>
+        var failed = 0
+        init(call: CAPPluginCall, assets: PHFetchResult<PHAsset>) {
+            self.call = call
+            self.assets = assets
+        }
+    }
+
+    private static func images(in album: PHAssetCollection) -> PHFetchResult<PHAsset> {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        return PHAsset.fetchAssets(in: album, options: options)
+    }
+
+    /// Favourites and the user's albums, with the number of photos in each.
+    /// The whole library is left out on purpose: it would not fit twice.
+    @objc func albums(_ call: CAPPluginCall) {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            guard status == .authorized else {
+                // with access to chosen photos only, iOS hides all albums
+                call.resolve(["access": status == .limited ? "limited" : "denied", "albums": [[String: Any]]()])
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                var list: [[String: Any]] = []
+                let add = { (album: PHAssetCollection) in
+                    let count = Self.images(in: album).count
+                    if count > 0 {
+                        list.append(["id": album.localIdentifier, "title": album.localizedTitle ?? "", "count": count])
+                    }
+                }
+                PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumFavorites, options: nil)
+                    .enumerateObjects { album, _, _ in add(album) }
+                PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+                    .enumerateObjects { album, _, _ in add(album) }
+                call.resolve(["access": "all", "albums": list])
+            }
+        }
+    }
+
+    /// Imports every photo of an album like picked ones: answers once per
+    /// photo, then `done`.
+    @objc func importAlbum(_ call: CAPPluginCall) {
+        // asking for an album without permission would show iOS's own question
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+              let id = call.getString("id"),
+              let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else {
+            call.reject("album not available")
+            return
+        }
+        call.keepAlive = true
+        let job = AlbumImport(call: call, assets: Self.images(in: album))
+        DispatchQueue.main.async {
+            guard self.albumImport == nil else {
+                call.keepAlive = false
+                call.reject("busy")
+                self.bridge?.releaseCall(call)
+                return
+            }
+            self.albumImport = job
+            self.setImportingAlbum(true)
+            self.importNext(job, 0)
+        }
+    }
+
+    /// Ends the import at once. A photo still coming from iCloud can't be
+    /// stopped, it is thrown away when it arrives.
+    @objc func cancelAlbum(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let job = self.albumImport { self.finishAlbum(job) }
+            call.resolve()
+        }
+    }
+
+    @objc func openSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            call.resolve()
+        }
+    }
+
+    private func setImportingAlbum(_ on: Bool) {
+        backupIO.async {
+            self.importingAlbum = on
+            self.keepAwake()
+        }
+    }
+
+    private func finishAlbum(_ job: AlbumImport, error: Error? = nil) {
+        albumImport = nil
+        setImportingAlbum(false)
+        guard let error else {
+            finishPicking(job.call, failed: job.failed)
+            return
+        }
+        job.call.keepAlive = false
+        fail(job.call, error)
+        bridge?.releaseCall(job.call)
+    }
+
+    /// One photo at a time, on the main queue; the files are handled on `io`.
+    private func importNext(_ job: AlbumImport, _ index: Int) {
+        guard albumImport === job else { return } // cancelled
+        guard index < job.assets.count else {
+            finishAlbum(job)
+            return
+        }
+        let asset = job.assets.object(at: index)
+        copyOriginal(of: asset) { result in
+            DispatchQueue.main.async {
+                guard self.albumImport === job else {
+                    if case .success(let photo) = result, let file = photo["file"] as? String {
+                        self.io.async { try? self.fm.removeItem(at: self.staging.appendingPathComponent(file)) }
+                    }
+                    return
+                }
+                switch result {
+                case .success(var photo):
+                    photo["index"] = index + 1
+                    photo["total"] = job.assets.count
+                    job.call.resolve(photo)
+                case .failure(let error):
+                    CAPLog.print("DiaryFiles: album photo failed", error)
+                    if Self.describe(error).hasPrefix("quota") { // the rest would fail too
+                        self.finishAlbum(job, error: error)
+                        return
+                    }
+                    job.failed += 1
+                }
+                self.importNext(job, index + 1)
+            }
+        }
+    }
+
+    /// The photo as the user sees it (edited, if it was), byte for byte. The
+    /// video of a Live Photo is a separate resource and is never asked for.
+    private func copyOriginal(of asset: PHAsset, _ done: @escaping (Result<[String: Any], Error>) -> Void) {
+        let resources = PHAssetResource.assetResources(for: asset)
+        let original = resources.first { $0.type == .photo }
+        guard let resource = resources.first(where: { $0.type == .fullSizePhoto }) ?? original,
+              let type = UTType(resource.uniformTypeIdentifier), type.conforms(to: .image) else {
+            done(.failure(FileError("photo not available")))
+            return
+        }
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true // originals may be only in iCloud
+        let temp = staging.appendingPathComponent("album-\(UUID().uuidString.lowercased())")
+        PHAssetResourceManager.default().writeData(for: resource, toFile: temp, options: options) { error in
+            self.io.async {
+                autoreleasepool {
+                    defer { try? self.fm.removeItem(at: temp) }
+                    do {
+                        if let error { throw error }
+                        // an edited photo is called FullSizeRender, the original has the real name
+                        var photo = try self.importImage(at: temp, type: type,
+                                                         suggestedName: (original ?? resource).originalFilename)
+                        // a position added in Photos is not in the file
+                        if photo["lat"] == nil, let place = asset.location?.coordinate, CLLocationCoordinate2DIsValid(place) {
+                            photo["lat"] = place.latitude
+                            photo["lon"] = place.longitude
+                        }
+                        done(.success(photo))
+                    } catch {
+                        done(.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Photos from the share menu
 
     /// Photos waiting from the share extension. `available` is false when the
@@ -765,6 +955,26 @@ public class DiaryFilesPlugin: CAPPlugin, CAPBridgedPlugin {
             let url = try self.stagedURL(call)
             guard let type = UTType(filenameExtension: url.pathExtension) else { throw FileError("unknown type") }
             return try self.importImage(at: url, type: type, suggestedName: "IMG_0001")
+        }
+    }
+
+    /// Makes an album in the simulator's photo library from a staged file.
+    @objc func testAlbum(_ call: CAPPluginCall) {
+        do {
+            let url = try stagedURL(call)
+            let title = call.getString("title") ?? "Test"
+            let copies = call.getInt("copies") ?? 1
+            PHPhotoLibrary.shared().performChanges({
+                let album = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+                let photos = (0..<copies).compactMap { _ in
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)?.placeholderForCreatedAsset
+                }
+                album.addAssets(photos as NSArray)
+            }, completionHandler: { ok, error in
+                if ok { call.resolve() } else { call.reject(error?.localizedDescription ?? "no album") }
+            })
+        } catch {
+            fail(call, error)
         }
     }
 

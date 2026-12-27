@@ -86,6 +86,30 @@
     await new Promise((r) => setTimeout(r, 200));
     await check((await files.sharedIds()).length === 0, 'a refused shared photo is gone');
 
+    // a whole album, read from the photo library
+    if (window.PHOTO_ACCESS) {
+      await native.append({ file: 'album.jpg', data: window.TEST_JPEG, offset: 0 });
+      await native.testAlbum({ file: 'album.jpg', title: 'Selftest', copies: 3 });
+      await check(await files.hasAlbums(), 'albums are offered');
+      const { access, albums } = await files.albums();
+      const album = albums.find((x) => x.title === 'Selftest');
+      await check(access === 'all' && album?.count === 3, `album listed with its photos ${JSON.stringify({ access, album })}`);
+      const whole = await files.importAlbum(album.id);
+      await check(whole.failed === 0 && whole.photos.length === 3, `whole album imported ${whole.photos.length}, failed ${whole.failed}`);
+      const one = await photos.importPhoto(whole.photos[0]);
+      await check(one.meta.takenAt === '2024-07-14T15:32:10' && Math.abs(one.meta.lat - 50.0875) < 1e-4, 'album photo has its date and position');
+      const savedOne = await store.addPhoto({ ...one.meta, placeId: place.id }, one.file);
+      await check(same(await (await store.getOriginal(savedOne.id)).arrayBuffer(), bytes(window.TEST_JPEG)), 'album original untouched');
+      whole.photos.slice(1).forEach((p) => p.discard());
+      const running = files.importAlbum(album.id, () => files.cancelAlbum());
+      const stopped = await running;
+      await check(stopped.photos.length < 3, `album import can be cancelled ${stopped.photos.length}`);
+      stopped.photos.forEach((p) => p.discard());
+      await check(await refused(files.importAlbum('nonsense')), 'refuses an unknown album');
+    } else {
+      await say('note no access to the photo library, album skipped');
+    }
+
     // an original from an older version moves out of the database
     const old = await store.addPhoto({ placeId: place.id, name: 'old.jpg', type: 'image/jpeg', size: big.length, thumb: null }, big.buffer);
     const oldFile = files.photoFile(old.id, 'image/jpeg');
