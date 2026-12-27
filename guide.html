@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cestovník: návod</title>
+  <meta name="description" content="Jak nainstalovat a používat cestovní deník Cestovník.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#1f6f8b">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="guide-page">
+  <!-- The same guide as in the app (js/guide.js), plus how to install it.
+       ?lang=en or ?lang=cs opens it in that language. -->
+  <main>
+    <header>
+      <img src="icons/icon-192.png" alt="" width="64" height="64">
+      <h1>Cestovník</h1>
+      <div class="seg" id="seg-lang">
+        <button data-lang="cs">Čeština</button>
+        <button data-lang="en">English</button>
+      </div>
+    </header>
+    <div id="guide-body" class="guide"></div>
+  </main>
+  <script type="module">
+    import { getLang, setLang, t } from './js/i18n.js';
+    import { renderGuide } from './js/guide.js';
+
+    function show(lang, keep) {
+      setLang(lang, keep);
+      document.title = `Cestovník: ${t('guide').toLowerCase()}`;
+      document.querySelectorAll('#seg-lang button').forEach((b) => b.classList.toggle('active', b.dataset.lang === getLang()));
+      renderGuide(document.querySelector('#guide-body'), { web: true });
+    }
+    document.querySelectorAll('#seg-lang button').forEach((b) => b.addEventListener('click', () => show(b.dataset.lang)));
+    show(new URLSearchParams(location.search).get('lang') || getLang(), false);
+  </script>
+</body>
+</html>

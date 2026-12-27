@@ -9,10 +9,11 @@ import { moveOriginalsToFiles, saveCopy } from './store.js';
 import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
 import { initShared } from './shared.js';
+import { renderGuide } from './guide.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.16.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -396,6 +397,13 @@ $('#btn-save-settings').addEventListener('click', () => {
   if (changed) applyTiles();
   closeSheets();
   banner(t('saved'), 1500);
+});
+
+$('#btn-guide').addEventListener('click', () => {
+  renderGuide($('#guide-body'));
+  closeSheets();
+  openSheet('#sheet-guide');
+  $('#sheet-guide .sheet-card').scrollTop = 0;
 });
 
 $('#btn-debug-log').addEventListener('click', () => {

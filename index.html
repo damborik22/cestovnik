@@ -109,6 +109,12 @@
     <div class="sheet-card">
       <h2 data-i18n="settings">Nastavení</h2>
 
+      <div class="field">
+        <span data-i18n="guide">Návod</span>
+        <small data-i18n="guide_info">Jak přidávat místa, zálohovat a co dělat, když něco nejde.</small>
+        <button id="btn-guide" class="btn-secondary" data-i18n="guide_open">Otevřít návod</button>
+      </div>
+
       <label class="field">
         <span data-i18n="api_key">Mapy.com API klíč</span>
         <input id="input-key" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
@@ -174,6 +180,15 @@
       <button id="btn-save-settings" class="btn-primary" data-i18n="save">Uložit</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
       <p class="version">Cestovník <span id="app-version"></span></p>
+    </div>
+  </div>
+
+  <!-- User guide -->
+  <div id="sheet-guide" class="sheet sheet-tall hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 data-i18n="guide">Návod</h2>
+      <div id="guide-body" class="guide"></div>
+      <button class="btn-close" data-close data-i18n="close">Zavřít</button>
     </div>
   </div>
 
