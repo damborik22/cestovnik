@@ -9,6 +9,7 @@ import { reverseGeocode, metres, NEAR_M } from './geo.js';
 import { CATEGORIES, catLabel } from './categories.js';
 import { allTrips, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { mergeDay } from './merge.js';
+import { startUnplaced } from './unplaced.js';
 import { visitsOf, newVisit, visitFields, visitOfPhoto } from './visits.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -24,6 +25,7 @@ let busy = false;
 let cancelled = false;
 let seq = 0;
 let thumbUrls = [];
+let unplaced = [];   // [{ file, takenAt }] without a position, for the second round
 let picked = [];     // everything chosen for this import
 const failed = new Set(); // of those, not saved because of an error
 
@@ -71,23 +73,32 @@ function samePhoto(saved, ph) {
   return !!ph.takenAt && sameSize;
 }
 
-// Leaves out photos that are in the diary and finds the place the others belong
-// to: the one that has photos of this group, or one here with a visit that day.
-function matchExisting(g, places, savedPhotos) {
-  const matches = [];
-  const free = savedPhotos.filter((x) => (x.takenAt?.slice(0, 10) || null) === g.day);
-  // the same photo can wait in the share inbox twice
+// the same photo can wait in the share inbox twice
+function onlyOnce(photos) {
   const seen = new Set();
-  g.photos = g.photos.filter((ph) => {
+  return photos.filter((ph) => {
     const key = [ph.takenAt, baseName(ph.file.name), ph.file.size].join('|');
     return !ph.file.size || (!seen.has(key) && seen.add(key));
   });
-  g.missing = g.photos.filter((ph) => {
+}
+
+// The photos that are not in the diary yet; the saved ones found go to matches.
+function notSaved(photos, savedPhotos, matches = []) {
+  const free = [...savedPhotos];
+  return photos.filter((ph) => {
     const i = free.findIndex((x) => samePhoto(x, ph));
     if (i < 0) return true;
     matches.push(...free.splice(i, 1)); // each saved photo counts once
     return false;
   });
+}
+
+// Leaves out photos that are in the diary and finds the place the others belong
+// to: the one that has photos of this group, or one here with a visit that day.
+function matchExisting(g, places, savedPhotos) {
+  const matches = [];
+  g.photos = onlyOnce(g.photos);
+  g.missing = notSaved(g.photos, savedPhotos.filter((x) => (x.takenAt?.slice(0, 10) || null) === g.day), matches);
   const votes = new Map();
   matches.forEach((x) => votes.set(x.placeId, (votes.get(x.placeId) || 0) + 1));
   const [best] = [...votes].sort((a, b) => b[1] - a[1]);
@@ -136,7 +147,10 @@ function renderSize() {
   const sel = groups.filter((g) => g.on);
   const bytes = sel.reduce((sum, g) => sum + g.missing.reduce((s, p) => s + (p.file.size || 0), 0), 0);
   $('#bulk-size').textContent = t('bulk_size', sel.length, bytes && bytes < 1e6 ? '< 1' : (bytes / 1e6).toFixed(0));
-  $('#btn-bulk-import').disabled = !sel.length || busy;
+  // nothing to import, but there are photos to place: go on to them
+  const onlyUnplaced = !sel.length && unplaced.length > 0;
+  $('#btn-bulk-import').textContent = onlyUnplaced ? t('un_next', unplaced.length) : t('bulk_import');
+  $('#btn-bulk-import').disabled = (!sel.length && !onlyUnplaced) || busy;
 }
 
 function groupInfo(g) {
@@ -210,6 +224,8 @@ export async function startBulk(files) {
   dropPicked();
   picked = files;
   groups = [];
+  unplaced = [];
+  $('#btn-bulk-import').textContent = t('bulk_import');
   $('#bulk-list').innerHTML = '';
   $('#bulk-summary').textContent = t('bulk_reading', 0, files.length);
   $('#bulk-progress').classList.add('hidden');
@@ -220,25 +236,28 @@ export async function startBulk(files) {
   fillTripMenu($('#bulk-trip'), $('#bulk-trip-new'), allTrips(await store.allPlaces()).map((x) => x.name));
   if (mySeq !== seq) return;
   const withPos = [];
-  let noPos = 0;
+  const noPos = [];
   for (let i = 0; i < files.length; i++) {
     const info = await readPhotoInfo(files[i]);
     if (mySeq !== seq) return;
     if (info.lat != null && info.lon != null && !(info.lat === 0 && info.lon === 0)) withPos.push({ file: files[i], ...info });
-    else noPos++;
+    else noPos.push({ file: files[i], takenAt: info.takenAt });
     if (i % 20 === 19) $('#bulk-summary').textContent = t('bulk_reading', i + 1, files.length);
   }
   groups = groupPhotos(withPos).map((g) => ({ ...g, on: true, name: '', cat: null, near: [], join: null }));
   const existing = await store.allPlaces();
   const savedPhotos = await store.allPhotos();
   if (mySeq !== seq) return;
+  unplaced = notSaved(onlyOnce(noPos), savedPhotos);
+  if (!groups.length && unplaced.length) { await finish(); return; }
   for (const g of groups) {
     matchExisting(g, existing, savedPhotos);
     if (!g.missing.length) g.on = false; // everything is saved already
   }
   offerNear(existing);
   $('#bulk-summary').textContent = t('bulk_found', files.length, groups.length)
-    + (noPos ? ' ' + t('bulk_no_pos', noPos) : '');
+    + (unplaced.length ? ' ' + t('bulk_no_pos', unplaced.length) : '')
+    + (noPos.length > unplaced.length ? ' ' + t('bulk_no_pos_saved', noPos.length - unplaced.length) : '');
   renderList();
   enrich(mySeq);
 }
@@ -256,7 +275,7 @@ async function joinTrip(g, trip) {
 async function runImport() {
   if (busy) return;
   const todo = groups.filter((g) => g.on && !g.done);
-  if (!todo.length) return;
+  if (!todo.length) { if (unplaced.length) finish(); return; }
   busy = true;
   cancelled = false;
   $('#btn-bulk-cancel').textContent = t('bulk_stop');
@@ -362,9 +381,42 @@ async function runImport() {
     busy = false;
     $('#btn-bulk-cancel').textContent = t('cancel');
     bar.classList.add('hidden');
+    const places = groups.map((g) => g.place?.id).filter(Boolean);
+    const rest = finished ? takeUnplaced() : [];
+    const trip = finished && rest.length ? await tripChosen() : null;
     if (finished) close(true); else renderSize();
-    if (created || added || todo.some((g) => g.place)) await onDone(created + added > 0);
+    try {
+      if (created || added || todo.some((g) => g.place)) await onDone(created + added > 0);
+    } finally {
+      await startUnplaced(rest, places, trip);
+    }
   }
+}
+
+const tripChosen = async () => {
+  try {
+    return chosenTrip($('#bulk-trip'), $('#bulk-trip-new'), await store.allPlaces()) || null;
+  } catch (e) {
+    console.warn('no trip', e);
+    return null;
+  }
+};
+
+// The photos without a position now belong to the second round.
+function takeUnplaced() {
+  const rest = unplaced;
+  unplaced = [];
+  picked = picked.filter((f) => !rest.some((ph) => ph.file === f));
+  return rest;
+}
+
+// Nothing to import here: straight to the second round.
+async function finish() {
+  const trip = await tripChosen();
+  const rest = takeUnplaced();
+  const places = groups.map((g) => (g.place || g.target)?.id).filter(Boolean);
+  close();
+  await startUnplaced(rest, places, trip);
 }
 
 function close(imported = false) {
@@ -375,6 +427,7 @@ function close(imported = false) {
   thumbUrls = [];
   dropPicked(!imported);
   groups = [];
+  unplaced = [];
   $('#bulk-list').innerHTML = '';
 }
 

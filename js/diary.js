@@ -514,7 +514,7 @@ function openEditor(place, photos = [], staged = [], day = null) {
 // Photos in the draft that were not saved: the app's copies aren't needed any
 // more. After a cancel, photos from the share menu keep waiting.
 function dropUnsaved(cancelled = false) {
-  draftPhotos.filter((ph) => ph.isNew)
+  draftPhotos.filter((ph) => ph.isNew && !isWaiting(ph.file))
     .forEach((ph) => (cancelled ? ph.file.release?.() : ph.file.discard?.()));
 }
 
@@ -575,7 +575,7 @@ async function saveDraft() {
     closeSheet('#sheet-edit');
     if (!tripOnMap) reveal(saved); // else the saved place would vanish
     await refresh();
-    await showPlace(saved.id);
+    if (draftWaits()) endPlacing(); else await showPlace(saved.id);
     if (!saved.region && !saved.regionChecked) backfillRegions(); // e.g. saved before the address lookup came back
   } catch (e) {
     console.error(e);
@@ -595,6 +595,7 @@ async function deleteDraft() {
     dropUnsaved(true);
     closeSheet('#sheet-edit');
     await refresh();
+    if (draftWaits()) endPlacing();
   } catch (e) {
     console.error(e);
     banner(t('save_failed', e.message || e), 6000);
@@ -641,7 +642,12 @@ function initEditor() {
   });
   $('#btn-edit-save').addEventListener('click', saveDraft);
   $('#btn-edit-delete').addEventListener('click', deleteDraft);
-  $('#btn-edit-cancel').addEventListener('click', () => { dropUnsaved(true); closeSheet('#sheet-edit'); });
+  $('#btn-edit-cancel').addEventListener('click', () => {
+    if (saving) return;
+    dropUnsaved(true);
+    closeSheet('#sheet-edit');
+    if (draftWaits()) endPlacing();
+  });
 }
 
 /* ---------------- adding places ---------------- */
@@ -668,16 +674,22 @@ function answerNear(answer) {
 // Everything that adds a place goes through here.
 async function newPlaceAt(lat, lon, extra = {}, staged = []) {
   if (moving) return;
+  if (waiting && !staged.length) {
+    endPickMode();
+    clearSearch();
+    staged = waiting.recs;
+    extra = { ...extra, status: 'visited', ...visitFields([{ ...newVisit(waiting.date), trip: waiting.trip || null }]) };
+  }
   const near = places.map((p) => ({ p, d: metres(p, { lat, lon }) })).filter((x) => x.d < NEAR_M)
     .sort((a, b) => a.d - b.d).slice(0, 5);
   const answer = near.length ? await askNear(near) : 'new';
-  if (!answer) { staged.forEach((r) => r.file.release?.()); return; }
+  if (!answer) { dropStaged(staged); return; }
   if (answer !== 'new') {
     const cur = await store.getPlace(answer.id);
     // "want to visit" has nothing to add to a place that is already there
     if (cur && extra.status === 'wish') showPlace(cur.id);
     else if (cur) openEditor({ ...cur, status: 'visited' }, await store.photosFor(cur.id), staged, extra.date || today());
-    else staged.forEach((r) => r.file.release?.());
+    else dropStaged(staged);
     return;
   }
   const place = { lat, lon, status: 'visited', date: today(), name: '', notes: '', ...extra };
@@ -772,7 +784,36 @@ async function confirmMove() {
   $('#edit-where').textContent = regionLine(target) || $('#edit-where').textContent;
 }
 
+// Photos without a position, waiting for the user to set the cross on the map.
+// They belong to whoever asked (unplaced.js), so a cancel doesn't discard them.
+let waiting = null; // { recs, date, trip, done }
+const isWaiting = (file) => !!waiting?.recs.some((r) => r.file === file);
+const draftWaits = () => draftPhotos.some((ph) => isWaiting(ph.file));
+
+function dropStaged(staged) {
+  if (staged.some((r) => isWaiting(r.file))) endPlacing(); else staged.forEach((r) => r.file.release?.());
+}
+
+// Makes a new place for these photos: the cross on the map, then the editor.
+// near: a place to start the map at; trip: for the new place. done() is called when it is over, saved or not.
+export function placePhotos(recs, { near, trip }, done) {
+  const date = recs.map((r) => r.meta.takenAt).filter(Boolean).sort()[0]?.slice(0, 10) || null;
+  waiting = { recs, date, trip, done };
+  map.closePopup();
+  if (near) map.setView([near.lat, near.lon], Math.max(map.getZoom(), 13), { animate: false });
+  document.body.classList.add('placing');
+  startPickMode();
+}
+function endPlacing() {
+  const { done } = waiting;
+  waiting = null;
+  endPickMode();
+  document.body.classList.remove('placing');
+  done();
+}
+
 function startPickMode() {
+  $('#pick-bar p').textContent = waiting ? t('un_pick_hint', waiting.recs.length) : t('pick_hint');
   document.body.classList.add('picking');
 }
 function endPickMode() {
@@ -1323,7 +1364,7 @@ export async function initDiary(theMap, theBanner) {
   $('#btn-edit-move').addEventListener('click', startMove);
   $('#btn-move-cancel').addEventListener('click', cancelMove);
   $('#btn-move-here').addEventListener('click', confirmMove);
-  $('#btn-pick-cancel').addEventListener('click', endPickMode);
+  $('#btn-pick-cancel').addEventListener('click', () => { if (waiting) endPlacing(); else endPickMode(); });
   $('#btn-pick-here').addEventListener('click', () => {
     endPickMode();
     const c = map.getCenter();

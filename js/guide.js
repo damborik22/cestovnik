@@ -100,7 +100,7 @@ const SECTIONS = [
         <li>Cestovník je sám rozdělí na místa podle dne a polohy. Projdi seznam, zkontroluj nebo doplň názvy a zruš zaškrtnutí u míst, která nechceš.</li>
         <li>Klepni na <q>Importovat vybraná místa</q>.</li>
       </ol>
-      <p>Fotky bez polohy se při tomto importu vynechají. Přidej je k místu ručně.</p>`],
+      <p><b>Fotky bez polohy</b> přijdou na řadu hned potom. Cestovník je ukáže podle dnů a podle času navrhne, kam nejspíš patří. Označ fotky, které patří k sobě, vyber místo a klepni na <q>Přidat</q>. Když k žádnému místu nepatří, klepni na <q>+ Nové místo</q>, posuň mapu pod křížkem, dej <q>Přidat sem</q> a ulož. Co nechceš, nech být a klepni dole na <q>Hotovo, zbylé nepřidávat</q>.</p>`],
     en: ['Adding many old trips at once', `
       <ol>
         <li>Open ${btn('settings')} Settings and find <q>Import old trips from photos</q>.</li>
@@ -108,7 +108,7 @@ const SECTIONS = [
         <li>Cestovník sorts them into places by day and position. Go through the list, check or fill in the names and untick what you don’t want.</li>
         <li>Tap <q>Import selected places</q>.</li>
       </ol>
-      <p>This import leaves out photos without a position. Add those to a place by hand.</p>`],
+      <p><b>Photos without a position</b> come right after that. Cestovník shows them by day and uses the time to suggest where they probably belong. Mark the photos that belong together, choose a place and tap <q>Add</q>. If they belong to none of your places, tap <q>+ New place</q>, move the map under the cross, tap <q>Add here</q> and save. Leave what you don’t want and tap <q>Done, leave out the rest</q> at the bottom.</p>`],
   },
   {
     id: 'place',
