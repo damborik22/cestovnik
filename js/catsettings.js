@@ -43,6 +43,10 @@ function preview() {
   el.textContent = `${editing.icon} ${$('#cat-name').value.trim() || t('cat_new_title')}`;
   document.querySelectorAll('#cat-icons button').forEach((b) => b.classList.toggle('on', b.textContent === editing.icon));
   document.querySelectorAll('#cat-colors button').forEach((b) => b.classList.toggle('on', b.dataset.color === editing.color));
+  const any = $('#cat-colors .cat-any'); // a colour of the user's own, picked with the phone's colour picker
+  any.classList.toggle('on', !COLORS.includes(editing.color));
+  any.style.setProperty('--c', editing.color);
+  any.firstElementChild.value = editing.color;
 }
 
 function openCat(c = null) {
@@ -51,7 +55,8 @@ function openCat(c = null) {
   $('#cat-name').value = c ? catLabel(c) : '';
   $('#cat-icon').value = '';
   $('#cat-icons').innerHTML = ICONS.map((i) => `<button type="button">${i}</button>`).join('');
-  $('#cat-colors').innerHTML = COLORS.map((x) => `<button type="button" data-color="${x}" style="--c:${x}" aria-label="${x}"></button>`).join('');
+  $('#cat-colors').innerHTML = COLORS.map((x) => `<button type="button" data-color="${x}" style="--c:${x}" aria-label="${x}"></button>`).join('')
+    + `<label class="cat-any"><input type="color" value="${editing.color}" aria-label="${esc(t('cat_color_any'))}"></label>`;
   $('#btn-cat-delete').classList.toggle('hidden', !c);
   preview();
   $('#sheet-settings').classList.add('hidden');
@@ -111,6 +116,7 @@ export function initCatSettings(theBanner) {
     const b = e.target.closest('button');
     if (b) { editing.color = b.dataset.color; preview(); }
   });
+  $('#cat-colors').addEventListener('input', (e) => { editing.color = e.target.value; preview(); });
   $('#btn-cat-cancel').addEventListener('click', closeCat);
   $('#btn-cat-save').addEventListener('click', save);
   $('#btn-cat-delete').addEventListener('click', remove);

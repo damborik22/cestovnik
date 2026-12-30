@@ -801,3 +801,7 @@ html:has(.guide-page), .guide-page { height: auto; overflow: visible; }
 .cat-grid button.on { border-color: var(--fg); }
 #cat-colors button { background: var(--c); border-radius: 50%; width: 42px; }
 #cat-colors button.on { box-shadow: inset 0 0 0 3px var(--bg); }
+/* the rainbow stays as a rim around a colour that was picked */
+.cat-any { position: relative; width: 42px; height: 42px; border-radius: 50%; background: conic-gradient(#f03e3e, #fcc419, #37b24d, #15aabf, #4263eb, #be4bdb, #f03e3e); }
+.cat-any.on::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--c); border: 3px solid var(--bg); }
+#cat-colors .cat-any input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
