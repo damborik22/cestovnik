@@ -140,12 +140,14 @@ const SECTIONS = [
         <li>${btn('list')} nahoře otevře <b>seznam míst</b> se statistikami. Vybírat můžeš podle roku a kraje.</li>
         <li><b>Výlet</b> spojí víc míst dohromady, třeba celou dovolenou. V seznamu klepni na <q>Výlety</q>, pak na <q>+ Nový výlet</q>, napiš název, zaškrtni místa a dej <q>Uložit</q>.</li>
         <li>${btn('filter')} je <b>filtr</b>: na mapě ukáže jen vybraný rok nebo kategorie. Oranžová tečka na tlačítku znamená, že je část míst skrytá. Vrátíš je přes <q>Zobrazit vše</q>.</li>
+        <li><b>Kategorie</b> si vybereš v ${btn('settings')} Nastavení, v části Kategorie. Na zapnutí tam čekají další, třeba Sport, Kostely nebo Zoo. Když nějakou vypneš, místa zůstanou a po zapnutí ji mají zpátky.</li>
       </ul>`],
     en: ['List, trips and filter', `
       <ul>
         <li>${btn('list')} at the top opens the <b>list of places</b> with statistics. You can narrow it down by year and region.</li>
         <li>A <b>trip</b> joins several places together, such as a whole holiday. In the list tap <q>Trips</q>, then <q>+ New trip</q>, type a name, tick the places and tap <q>Save</q>.</li>
         <li>${btn('filter')} is the <b>filter</b>: it shows only a chosen year or categories on the map. An orange dot on the button means some places are hidden. Bring them back with <q>Show all</q>.</li>
+        <li>Choose your <b>categories</b> in ${btn('settings')} Settings, under Categories. More are waiting there to be switched on, such as Sport, Churches or Zoos. If you switch one off, its places stay, and they have it back once you switch it on again.</li>
       </ul>`],
   },
   {

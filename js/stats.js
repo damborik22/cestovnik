@@ -1,7 +1,7 @@
 // Travel statistics shown at the top of the "My places" list.
 import { visitsOf, yearsOf } from './visits.js';
 import { t } from './i18n.js';
-import { CATEGORIES, catStyle, catIcon } from './categories.js';
+import { activeCats, catStyle, catIcon } from './categories.js';
 
 // The 14 Czech regions (kraje). Mapy.com may give either the kraj or the
 // okres (district), so both are recognised; districts map to their kraj.
@@ -108,7 +108,7 @@ export function renderStats(el, places, summary, lang) {
   const s = computeStats(places, summary);
   const chip = (reg) => `<span class="reg ${s.regions.has(reg.key) ? 'on' : ''}">${lang === 'cs' ? reg.cs : reg.en}</span>`;
   const maxYear = Math.max(1, ...s.years.map(([, n]) => n));
-  const cats = CATEGORIES.map((c) => [c, places.filter((p) => (p.categories || []).includes(c.id)).length])
+  const cats = activeCats().map((c) => [c, places.filter((p) => (p.categories || []).includes(c.id)).length])
     .filter(([, n]) => n);
   el.innerHTML = `
     <div class="stat-tiles">

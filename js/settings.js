@@ -1,6 +1,6 @@
 // Small settings store in localStorage. The Mapy.com key never leaves the phone
 // except in tile requests to api.mapy.com.
-const DEFAULTS = { mapyKey: '', mapset: 'outdoor' };
+const DEFAULTS = { mapyKey: '', mapset: 'outdoor', categories: {} };
 
 function load() {
   try {
