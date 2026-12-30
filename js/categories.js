@@ -5,6 +5,7 @@
 // they didn't have it, until it is switched on again.
 import { getLang } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
+import { uuid } from './store.js';
 
 // There is no yellow duck emoji. Plain-text menus show the chick instead.
 const DUCK = '<svg class="cat-svg" viewBox="0 0 24 24" aria-hidden="true">'
@@ -37,27 +38,130 @@ export const CATEGORIES = [
 
 export const NO_CATEGORY = { id: '_none', icon: '●', color: '#4c9775' };
 
-const BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
+// Categories the user made, in settings.own: { id, name, icon, color, updatedAt,
+// deletedAt, same }. `same` holds the ids of the same category made on another
+// phone, joined by its name when its backup was restored: places keep the id
+// they were saved with. A deleted one stays as a record, so a backup made
+// before doesn't bring it back.
+export const NAME_MAX = 30;
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const idsOf = (r) => [r.id, ...(r.same || [])];
+const joinIds = (a, b) => [...new Set([...idsOf(a), ...idsOf(b)])].filter((id) => id !== a.id);
+const saveOwnList = (own) => saveSettings({ own });
+
+let indexed = null; // the settings.own the index was made from
+let own = [];
+let byId = new Map();
+function index() {
+  if (indexed === settings.own) return;
+  indexed = settings.own;
+  own = indexed.filter((r) => !r.deletedAt).map((r) => ({ id: r.id, icon: r.icon, color: r.color, cs: r.name, en: r.name, own: true, ids: idsOf(r) }));
+  byId = new Map();
+  own.forEach((c) => c.ids.forEach((id) => byId.set(id, c)));
+  [...own, ...CATEGORIES].forEach((c) => byId.set(c.id, c));
+}
+
+export function allCats() { index(); return [...CATEGORIES, ...own]; }
 
 // settings.categories holds only what the user has switched: { id: true/false }
 export const isCatOn = (c) => settings.categories?.[c.id] ?? !c.optional;
 export function switchCat(c, on) { saveSettings({ categories: { ...settings.categories, [c.id]: on } }); }
-export const activeCats = () => CATEGORIES.filter(isCatOn);
+export const activeCats = () => allCats().filter(isCatOn);
 
 // null for one that is unknown or switched off
 export function category(id) {
-  const c = BY_ID.get(id);
+  index();
+  const c = byId.get(id);
   return c && isCatOn(c) ? c : null;
 }
 
-// for HTML; in plain text use c.icon
-export const catIcon = (c) => c.svg || c.icon;
+export const hasCat = (p, c) => (Array.isArray(p.categories) ? p.categories : []).some((id) => id === c.id || c.ids?.includes(id));
+
+// Creates a category, or changes the one with the given id. Returns
+// { cat, existed }; existed: there is one of that name, nothing was saved.
+export function saveOwnCat({ id = null, name, icon, color }) {
+  const taken = allCats().find((c) => c.id !== id && (sameName(c.cs, name) || sameName(c.en, name)));
+  if (taken) return { cat: taken, existed: true };
+  const list = settings.own;
+  // made again after it was deleted: the same one, so its places have it back
+  const old = list.find((r) => (id ? r.id === id : r.deletedAt && sameName(r.name, name)));
+  const rec = { same: [], ...old, id: old?.id || `own-${uuid()}`, name: name.trim(), icon, color, updatedAt: new Date().toISOString(), deletedAt: null };
+  saveOwnList(old ? list.map((r) => (r === old ? rec : r)) : [...list, rec]);
+  const cat = allCats().find((c) => c.id === rec.id);
+  if (!id) switchCat(cat, true);
+  return { cat, existed: false };
+}
+
+export function deleteOwnCat(id) {
+  const t = new Date().toISOString();
+  saveOwnList(settings.own.map((r) => (r.id === id ? { ...r, deletedAt: t, updatedAt: t } : r)));
+}
+
+/* ---------------- backup ---------------- */
+
+// What a backup carries: the user's own categories, and which of the optional
+// ones its places need. Deletions stay on this phone.
+export function catsForBackup(places) {
+  const live = places.filter((p) => !p.deletedAt);
+  return {
+    own: settings.own.filter((r) => !r.deletedAt),
+    on: CATEGORIES.filter((c) => c.optional && isCatOn(c) && live.some((p) => hasCat(p, c))).map((c) => c.id),
+  };
+}
+
+const isOwnId = (id) => typeof id === 'string' && /^own-[\w-]{1,64}$/.test(id);
+
+// a record from a file, or null when it makes no sense
+function cleanRecord(r) {
+  if (!r || !isOwnId(r.id) || typeof r.name !== 'string' || !r.name.trim()) return null;
+  return {
+    id: r.id,
+    name: r.name.trim().slice(0, NAME_MAX),
+    icon: typeof r.icon === 'string' && r.icon.trim() && r.icon.length <= 24 ? r.icon.trim() : '📍',
+    color: typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#4c9775',
+    updatedAt: typeof r.updatedAt === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(r.updatedAt) ? r.updatedAt : '',
+    deletedAt: null,
+    same: Array.isArray(r.same) ? r.same.filter(isOwnId) : [],
+  };
+}
+
+export function restoreCats(data) {
+  let list = settings.own;
+  for (const r of (Array.isArray(data?.own) ? data.own : []).map(cleanRecord).filter(Boolean)) {
+    const ids = idsOf(r);
+    const known = list.find((x) => idsOf(x).includes(r.id)) || list.find((x) => idsOf(x).some((id) => ids.includes(id)));
+    // made on both phones: from now on one category, which looks as it did here
+    const twin = known || list.find((x) => !x.deletedAt && sameName(x.name, r.name));
+    if (!twin) { list = [...list, r]; continue; }
+    const next = { ...twin, same: joinIds(twin, r) };
+    if (known && !twin.deletedAt && r.updatedAt > twin.updatedAt) {
+      Object.assign(next, { name: r.name, icon: r.icon, color: r.color, updatedAt: r.updatedAt });
+    } else if (!known) {
+      // the same date on both phones, so only a later change comes across
+      next.updatedAt = twin.same?.length && twin.updatedAt > r.updatedAt ? twin.updatedAt : r.updatedAt;
+    }
+    // a new name can be the one another category has here: they become one too
+    const others = next.deletedAt ? [] : list.filter((x) => x !== twin && !x.deletedAt && sameName(x.name, next.name));
+    others.forEach((x) => { next.same = joinIds(next, x); });
+    list = list.filter((x) => !others.includes(x)).map((x) => (x === twin ? next : x));
+  }
+  if (list !== settings.own) saveOwnList(list);
+  // optional ones its places have, unless the user has switched them here
+  const on = Array.isArray(data?.on) ? data.on : [];
+  CATEGORIES.filter((c) => c.optional && on.includes(c.id) && settings.categories?.[c.id] === undefined)
+    .forEach((c) => switchCat(c, true));
+}
+
+/* ---------------- showing ---------------- */
+
+// for HTML; in plain text use c.icon (escaped: it can come from a backup)
+export const catIcon = (c) => c.svg || c.icon.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`);
 
 export function catLabel(c, lang = getLang()) { return lang === 'cs' ? c.cs : c.en; }
 
-// the place's known categories, main one first
+// the place's categories that are on, main one first
 export function placeCats(p) {
-  return (Array.isArray(p.categories) ? p.categories : []).map(category).filter(Boolean);
+  return [...new Set((Array.isArray(p.categories) ? p.categories : []).map(category).filter(Boolean))];
 }
 
 // relative luminance of #rrggbb, 0 (black) to 1 (white)

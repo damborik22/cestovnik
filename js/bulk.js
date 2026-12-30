@@ -161,7 +161,7 @@ function groupInfo(g) {
 
 function renderList() {
   const opts = (sel) => `<option value="">${esc(t('bulk_no_cat'))}</option>`
-    + activeCats().map((c) => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${c.icon} ${esc(catLabel(c))}</option>`).join('');
+    + activeCats().map((c) => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${esc(c.icon)} ${esc(catLabel(c))}</option>`).join('');
   $('#bulk-list').innerHTML = groups.map((g, i) => g.done ? '' : `
     <li class="${g.on ? '' : 'off'}" data-i="${i}">
       <input type="checkbox" class="bk-on" ${g.on ? 'checked' : ''} aria-label="${esc(t('bulk_include'))}">

@@ -35,7 +35,7 @@ try {
 function saveHidden() { localStorage.setItem('hiddenCats', JSON.stringify([...hiddenCats])); }
 
 function inCat(p) {
-  const ids = (p.categories || []).filter((id) => category(id));
+  const ids = placeCats(p).map((c) => c.id);
   return ids.length ? ids.some((id) => !hiddenCats.has(id)) : !hiddenCats.has(NONE);
 }
 
@@ -503,7 +503,7 @@ function openEditor(place, photos = [], staged = [], day = null) {
   $('#edit-notes').value = draft.notes || '';
   $('#edit-where').textContent = regionLine(draft) || `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)}`;
   setStatusSeg(draft.status || 'visited');
-  draftCats = (draft.categories || []).filter((id) => category(id));
+  draftCats = placeCats(draft).map((c) => c.id);
   renderDraftCats();
   draftVisits = (draft.status === 'wish' && storedVisits(draft).length < 2 ? [{ ...storedVisits(draft)[0], date: null, trip: null }] : storedVisits(draft)).map((v) => ({ ...v }));
   draftVisit = sortVisits(draftVisits).filter((v) => v.date).pop() || draftVisits[0]; // the latest
@@ -1146,7 +1146,7 @@ function reveal(p) {
 
 function unhide(p) {
   hiddenCats.delete(`_${p.status}`);
-  const ids = (p.categories || []).filter((id) => category(id));
+  const ids = placeCats(p).map((c) => c.id);
   (ids.length ? ids : [NONE]).forEach((id) => hiddenCats.delete(id));
   saveHidden();
 }
@@ -1167,7 +1167,7 @@ function renderFilter() {
     if (!inYear({ years: yearsOf(p) })) return;
     counts.set(`_${p.status}`, (counts.get(`_${p.status}`) || 0) + 1);
     if (hiddenCats.has(`_${p.status}`)) return; // categories count what can be shown
-    const ids = (p.categories || []).filter((id) => category(id));
+    const ids = placeCats(p).map((c) => c.id);
     (ids.length ? ids : [NONE]).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
   });
   const rows = [...activeCats().map((c) => ({ ...c, label: catLabel(c) })),
@@ -1496,7 +1496,7 @@ export function reload(imported) {
   return refresh();
 }
 
-// A category was switched on or off in the settings: the filter lets it through.
+// A category was switched or changed in the settings: the filter lets it through.
 export function categorySwitched(id) {
   hiddenCats.delete(id);
   saveHidden();

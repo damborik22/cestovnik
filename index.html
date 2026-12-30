@@ -135,6 +135,7 @@
         <details id="cats-more" class="stat-more">
           <summary id="cats-summary"></summary>
           <div id="cats-list"></div>
+          <button id="btn-cat-new" type="button" class="btn-secondary" data-i18n="cat_new">+ Vlastní kategorie</button>
         </details>
       </div>
 
@@ -190,6 +191,33 @@
       <button id="btn-save-settings" class="btn-primary" data-i18n="save">Uložit</button>
       <button class="btn-close" data-close data-i18n="close">Zavřít</button>
       <p class="version">Cestovník <span id="app-version"></span></p>
+    </div>
+  </div>
+
+  <!-- Own category -->
+  <div id="sheet-cat" class="sheet hidden" role="dialog">
+    <div class="sheet-card">
+      <h2 id="cat-title"></h2>
+      <p><span id="cat-preview" class="chip chip-cat"></span></p>
+      <label class="field">
+        <span data-i18n="cat_name">Název</span>
+        <input id="cat-name" type="text" autocomplete="off">
+      </label>
+      <div class="field">
+        <span data-i18n="cat_icon">Ikona</span>
+        <div id="cat-icons" class="cat-grid"></div>
+        <input id="cat-icon" type="text" autocomplete="off" autocorrect="off" data-i18n-ph="cat_icon_own" placeholder="Nebo napiš vlastní emoji">
+      </div>
+      <div class="field">
+        <span data-i18n="cat_color">Barva</span>
+        <div id="cat-colors" class="cat-grid"></div>
+        <small data-i18n="cat_color_info">Duhové kolečko otevře výběr libovolné barvy.</small>
+      </div>
+      <div class="row-actions">
+        <button id="btn-cat-cancel" type="button" class="btn-secondary" data-i18n="cancel">Zrušit</button>
+        <button id="btn-cat-save" type="button" class="btn-primary" data-i18n="save">Uložit</button>
+      </div>
+      <button id="btn-cat-delete" type="button" class="btn-danger" data-i18n="off_delete">Smazat</button>
     </div>
   </div>
 
