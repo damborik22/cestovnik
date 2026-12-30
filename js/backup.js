@@ -9,11 +9,13 @@
 //   photos/<id>.<ext>  original files, byte for byte
 //   thumbs/<id>.jpg    small previews
 // places[] holds every place (deleted ones too, so deletes carry over);
-// photos[] holds the metadata of the photos inside this part.
+// photos[] holds the metadata of the photos inside this part;
+// categories holds the user's own categories (older versions ignore it).
 import * as store from './store.js';
 import { ZipWriter, readZipIndex, readZipEntry, entryStart, crc32 } from './zip.js';
 import * as files from './files.js';
 import { isNative } from './native.js';
+import { catsForBackup, restoreCats } from './categories.js';
 
 const FORMAT = 'cestovnik-backup';
 const VERSION = 1;
@@ -178,6 +180,7 @@ export async function prepareBackup({ split = false } = {}) {
         part: i + 1,
         parts: plan.length,
         places: placesJson,
+        categories: catsForBackup(placesJson),
         photos: list,
       }, null, 1)));
       return out.finish();
@@ -234,6 +237,8 @@ export async function restoreBackup(chosen, onProgress, onWait) {
     set.seen.add(manifest.part || 1);
     seenParts.set(manifest.exportedAt, set);
 
+    restoreCats(manifest.categories);
+    store.changed();
     for (const p of manifest.places || []) {
       const local = await store.getPlaceRaw(p.id);
       if (newer(p, local)) { await store.putPlace(p); result.places++; }

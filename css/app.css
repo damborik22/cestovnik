@@ -789,3 +789,15 @@ html:has(.guide-page), .guide-page { height: auto; overflow: visible; }
 .guide-page header { text-align: center; margin-bottom: 16px; }
 .guide-page header img { border-radius: 14px; }
 .guide-page h1 { margin: 8px 0 16px; font-size: 28px; }
+
+/* ---------- own categories ---------- */
+.cat-row { display: flex; align-items: center; }
+.cat-row .filter-row { flex: 1; min-width: 0; }
+.cat-row .f-label { overflow-wrap: anywhere; }
+.cat-pen { flex: none; order: -1; width: 40px; height: 44px; border: none; background: none; font-size: 17px; color: var(--brand); }
+#btn-cat-new { width: 100%; margin-top: 12px; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.cat-grid button { height: 42px; border: 2px solid transparent; border-radius: 10px; background: rgba(127,127,127,.12); font-size: 22px; padding: 0; }
+.cat-grid button.on { border-color: var(--fg); }
+#cat-colors button { background: var(--c); border-radius: 50%; width: 42px; }
+#cat-colors button.on { box-shadow: inset 0 0 0 3px var(--bg); }

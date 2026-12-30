@@ -140,14 +140,14 @@ const SECTIONS = [
         <li>${btn('list')} nahoře otevře <b>seznam míst</b> se statistikami. Vybírat můžeš podle roku a kraje.</li>
         <li><b>Výlet</b> spojí víc míst dohromady, třeba celou dovolenou. V seznamu klepni na <q>Výlety</q>, pak na <q>+ Nový výlet</q>, napiš název, zaškrtni místa a dej <q>Uložit</q>.</li>
         <li>${btn('filter')} je <b>filtr</b>: na mapě ukáže jen vybraný rok nebo kategorie. Oranžová tečka na tlačítku znamená, že je část míst skrytá. Vrátíš je přes <q>Zobrazit vše</q>.</li>
-        <li><b>Kategorie</b> si vybereš v ${btn('settings')} Nastavení, v části Kategorie. Na zapnutí tam čekají další, třeba Sport, Kostely nebo Zoo. Když nějakou vypneš, místa zůstanou a po zapnutí ji mají zpátky.</li>
+        <li><b>Kategorie</b> si vybereš v ${btn('settings')} Nastavení, v části Kategorie. Na zapnutí tam čekají další, třeba Sport, Kostely nebo Zoo. Když nějakou vypneš, místa zůstanou a po zapnutí ji mají zpátky. Vlastní si přidáš přes <q>+ Vlastní kategorie</q>, tužkou ji pak upravíš nebo smažeš.</li>
       </ul>`],
     en: ['List, trips and filter', `
       <ul>
         <li>${btn('list')} at the top opens the <b>list of places</b> with statistics. You can narrow it down by year and region.</li>
         <li>A <b>trip</b> joins several places together, such as a whole holiday. In the list tap <q>Trips</q>, then <q>+ New trip</q>, type a name, tick the places and tap <q>Save</q>.</li>
         <li>${btn('filter')} is the <b>filter</b>: it shows only a chosen year or categories on the map. An orange dot on the button means some places are hidden. Bring them back with <q>Show all</q>.</li>
-        <li>Choose your <b>categories</b> in ${btn('settings')} Settings, under Categories. More are waiting there to be switched on, such as Sport, Churches or Zoos. If you switch one off, its places stay, and they have it back once you switch it on again.</li>
+        <li>Choose your <b>categories</b> in ${btn('settings')} Settings, under Categories. More are waiting there to be switched on, such as Sport, Churches or Zoos. If you switch one off, its places stay, and they have it back once you switch it on again. Add one of your own with <q>+ Your own category</q>; the pencil changes or deletes it.</li>
       </ul>`],
   },
   {
@@ -178,7 +178,7 @@ const SECTIONS = [
         <li>Vrať se do Cestovníku a klepni na <q>Dokončit</q>.</li>
       </ol>
       <p>Dělej to po každém větším výletu. V záloze jsou i fotky v plné kvalitě, takže může být velká. Když v telefonu není dost místa, rozdělí se na víc souborů a Cestovník tě provede jedním po druhém.</p>
-      <p><b>Nový telefon:</b> nainstaluj Cestovník, v Nastavení klepni na <q>Obnovit</q> a vyber soubor zálohy. Obnovení nic nezdvojí. Stejně můžeš deník předat i někomu z rodiny: pošli mu soubor zálohy a on si ho u sebe obnoví.</p>`],
+      <p><b>Nový telefon:</b> nainstaluj Cestovník, v Nastavení klepni na <q>Obnovit</q> a vyber soubor zálohy. Obnovení nic nezdvojí. Stejně můžeš deník předat i někomu z rodiny: pošli mu soubor zálohy a on si ho u sebe obnoví. Přenesou se i tvoje vlastní kategorie. Když už máte oba stejně pojmenovanou, spojí se v jednu.</p>`],
     en: ['Backup: keep your memories safe', `
       <p class="g-note"><b>Don’t delete Cestovník from your phone until you have a backup.</b> Deleting the app also deletes every place and photo in it.</p>
       <ol>
@@ -188,7 +188,7 @@ const SECTIONS = [
         <li>Go back to Cestovník and tap <q>Finish</q>.</li>
       </ol>
       <p>Do this after every bigger trip. The backup includes your photos in full quality, so it can be large. If the phone is short of space, it is split into several files and Cestovník takes you through them one by one.</p>
-      <p><b>New phone:</b> install Cestovník, tap <q>Restore</q> in Settings and pick the backup file. Restoring does not create duplicates. You can pass your diary to someone in the family the same way: send them the backup file and they restore it on their phone.</p>`],
+      <p><b>New phone:</b> install Cestovník, tap <q>Restore</q> in Settings and pick the backup file. Restoring does not create duplicates. You can pass your diary to someone in the family the same way: send them the backup file and they restore it on their phone. Your own categories come along. If you both have one with the same name, the two become one.</p>`],
   },
   {
     id: 'help',

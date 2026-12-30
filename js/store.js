@@ -25,6 +25,7 @@
 // before its file is deleted. A crash in between leaves at most a spare file,
 // never a record without its photo.
 import * as files from './files.js';
+import { settings, saveSettings } from './settings.js';
 
 const { hasFiles } = files;
 
@@ -221,7 +222,7 @@ async function moveOne(id) {
 // the photos still have their places if iOS ever clears the database.
 let copyTimer = null;
 let copyOff = false;
-function changed() {
+export function changed() {
   if (!hasFiles || copyOff) return;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(saveCopy, 2000);
@@ -237,7 +238,7 @@ export async function saveCopy() {
       const [a, b] = await Promise.all([reqP(tx.objectStore('places').getAll()), reqP(tx.objectStore('photos').getAll())]);
       return { places: a, photos: b.map(({ thumbData, thumb, blob, ...rec }) => rec) };
     });
-    if (!copyOff && (places.length || photos.length)) await files.writeDiary(JSON.stringify({ version: 1, places, photos }));
+    if (!copyOff && (places.length || photos.length)) await files.writeDiary(JSON.stringify({ version: 1, places, photos, ownCategories: settings.own }));
   } catch (e) {
     console.warn('copy of the diary not saved', e);
   }
@@ -273,6 +274,7 @@ async function recover(db) {
       }
     });
     await done(w);
+    if (!settings.own.length && Array.isArray(copy.ownCategories)) saveSettings({ own: copy.ownCategories });
     console.warn(`diary recovered from its copy: ${copy.places.length} places, ${copy.photos.length} photos`);
   } catch (e) {
     copyOff = true; // don't overwrite a copy we could not read
