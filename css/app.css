@@ -270,6 +270,8 @@ body.picking #pick-bar, body.moving #move-bar {
 body.picking .fab-stack, body.moving .fab-stack, body.moving #topbar, body.moving #search-results { display: none !important; }
 /* while moving, pins and popups can't be tapped (they would open other sheets) */
 body.moving .leaflet-marker-pane, body.moving .leaflet-popup-pane { pointer-events: none; }
+/* while placing photos too, but the result of a search stays usable */
+body.placing .leaflet-marker-icon:not(.pin-search), body.placing .leaflet-marker-icon:not(.pin-search) * { pointer-events: none !important; }
 body.moving .leaflet-marker-pane * { pointer-events: none !important; }
 #move-bar p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
 .move-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -658,9 +660,29 @@ body.listing #btn-layers, body.listing #btn-locate, body.listing #btn-settings {
   border: 1px solid rgba(127,127,127,.35); background: var(--card); color: var(--fg); width: 100%; box-sizing: border-box; }
 #bulk-list small { color: var(--muted); font-size: 13px; }
 .bk-dupe { color: #e8590c; font-weight: 600; }
-#bulk-progress, #album-progress { display: grid; gap: 4px; margin-bottom: 10px; font-size: 14px; }
-#bulk-progress.hidden, #album-progress.hidden { display: none; }
-#bulk-progress progress, #album-progress progress { width: 100%; }
+#bulk-progress, #album-progress, #unplaced-progress { display: grid; gap: 4px; margin-bottom: 10px; font-size: 14px; }
+#bulk-progress.hidden, #album-progress.hidden, #unplaced-progress.hidden { display: none; }
+#bulk-progress progress, #album-progress progress, #unplaced-progress progress { width: 100%; }
+
+/* ---------- photos without a position ---------- */
+.un-card { padding: 14px 0; border-bottom: 1px solid rgba(127,127,127,.25); }
+.un-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.un-head > div { min-width: 0; overflow-wrap: anywhere; }
+.un-head small { display: block; color: var(--muted); font-size: 13px; }
+.photo-grid .un-photo { opacity: .6; }
+.photo-grid .un-photo.on { opacity: 1; outline: 3px solid var(--brand); outline-offset: -3px; }
+.photo-grid .un-photo.on img { transform: scale(.9); border-radius: 6px; }
+.photo-grid .un-photo.on::after { content: '✓'; position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--brand); color: #fff; font-size: 14px; font-weight: 700; line-height: 22px; text-align: center; }
+.un-photo small { position: absolute; left: 6px; bottom: 6px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
+.un-place { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(127,127,127,.4);
+  background: var(--bg); color: var(--fg); width: 100%; box-sizing: border-box; }
+.un-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.un-actions > * { margin: 0 !important; padding-left: 6px; padding-right: 6px; }
+.un-actions > :disabled { opacity: .45; }
+#unplaced-progress { margin-top: 12px; }
+body.placing #pick-bar label, body.placing #btn-list { display: none; }
+body.placing .pick-actions { grid-template-columns: 1fr 1fr; }
 
 /* ---------- category filter ---------- */
 #filter-list { display: grid; gap: 2px; margin: 10px 0 12px; }

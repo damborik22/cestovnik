@@ -8,13 +8,14 @@ import { hasFiles, usedBytes, pickBackups } from './files.js';
 import { moveOriginalsToFiles, saveCopy } from './store.js';
 import { initDiary, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
+import { initUnplaced } from './unplaced.js';
 import { initAlbum } from './album.js';
 import { initShared } from './shared.js';
 import { renderGuide } from './guide.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.17.1';
+export const APP_VERSION = '0.18.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -52,7 +53,7 @@ document.querySelectorAll('.sheet').forEach((sheet) => {
   // tap on the dimmed background closes the sheet
   // the editor only closes with its buttons, so a stray tap can't lose a draft
   // (or stop a backup)
-  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-album', 'sheet-shared', 'sheet-near', 'sheet-backup'].includes(sheet.id)) closeSheets(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet && !['sheet-edit', 'sheet-bulk', 'sheet-unplaced', 'sheet-album', 'sheet-shared', 'sheet-near', 'sheet-backup'].includes(sheet.id)) closeSheets(); });
   sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
 });
 
@@ -435,6 +436,7 @@ $('#btn-locate').addEventListener('click', () => locate(banner));
 $('#btn-layers').addEventListener('click', () => { renderLayerOptions(); openSheet('#sheet-layers'); });
 $('#btn-settings').addEventListener('click', openSettings);
 initBulk(banner, reload);
+initUnplaced(banner);
 initAlbum(banner);
 initDiary(map, banner)
   .then(async () => {
