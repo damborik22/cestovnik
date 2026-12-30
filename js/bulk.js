@@ -6,7 +6,7 @@ import { t, getLang } from './i18n.js';
 import * as store from './store.js';
 import { readPhotoInfo, importPhoto, previewOf, originalSource, initPhotoInput } from './photos.js';
 import { reverseGeocode, metres, NEAR_M } from './geo.js';
-import { CATEGORIES, catLabel } from './categories.js';
+import { activeCats, catLabel } from './categories.js';
 import { allTrips, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { mergeDay } from './merge.js';
 import { startUnplaced } from './unplaced.js';
@@ -161,7 +161,7 @@ function groupInfo(g) {
 
 function renderList() {
   const opts = (sel) => `<option value="">${esc(t('bulk_no_cat'))}</option>`
-    + CATEGORIES.map((c) => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${c.icon} ${esc(catLabel(c))}</option>`).join('');
+    + activeCats().map((c) => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${c.icon} ${esc(catLabel(c))}</option>`).join('');
   $('#bulk-list').innerHTML = groups.map((g, i) => g.done ? '' : `
     <li class="${g.on ? '' : 'off'}" data-i="${i}">
       <input type="checkbox" class="bk-on" ${g.on ? 'checked' : ''} aria-label="${esc(t('bulk_include'))}">

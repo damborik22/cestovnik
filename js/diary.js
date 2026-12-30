@@ -7,7 +7,7 @@ import { renderStats, czRegionOf, czRegionLabel, regionGroup, CZ_REGIONS } from 
 import { allTrips, allVisits, inTrip, matchTrip, cleanTrip, saveTrip, fillTripMenu, initTripMenu, chosenTrip } from './trips.js';
 import { visitsOf, storedVisits, newVisit, visitFields, sortVisits, yearsOf, visitOfPhoto, daysApart, GAP_DAYS } from './visits.js';
 import { mergePlaces } from './merge.js';
-import { CATEGORIES, NO_CATEGORY, placeCats, catLabel, catStyle, catIcon, category } from './categories.js';
+import { activeCats, NO_CATEGORY, placeCats, catLabel, catStyle, catIcon, category } from './categories.js';
 
 /* global L */
 
@@ -29,7 +29,7 @@ const NONE = NO_CATEGORY.id;
 const STATUSES = ['visited', 'wish'];
 let hiddenCats = new Set();
 try {
-  const ok = new Set([...CATEGORIES.map((c) => c.id), NONE, ...STATUSES.map((s) => `_${s}`)]);
+  const ok = new Set([...activeCats().map((c) => c.id), NONE, ...STATUSES.map((s) => `_${s}`)]);
   hiddenCats = new Set((JSON.parse(localStorage.getItem('hiddenCats') || '[]') || []).filter((id) => ok.has(id)));
 } catch { /* bad value: show everything */ }
 function saveHidden() { localStorage.setItem('hiddenCats', JSON.stringify([...hiddenCats])); }
@@ -360,7 +360,8 @@ function renderDraftPhotos() {
 
 function renderDraftCats() {
   const el = $('#edit-cats');
-  el.innerHTML = CATEGORIES.map((c) => {
+  el.parentElement.classList.toggle('hidden', !activeCats().length);
+  el.innerHTML = activeCats().map((c) => {
     const on = draftCats.includes(c.id);
     return `<button type="button" class="cat-chip${on ? ' on' : ''}" data-id="${c.id}"
       style="${catStyle(c)}">${catIcon(c)} ${esc(catLabel(c))}${draftCats[0] === c.id && draftCats.length > 1 ? ' •' : ''}</button>`;
@@ -534,6 +535,13 @@ async function addFilesToDraft(files) {
   return recs;
 }
 
+// Categories that are switched off stay with the place, unseen and in their
+// position: the first one is the main one.
+function withUnseen(chosen, stored) {
+  const rest = [...chosen];
+  return [...stored.map((id) => (category(id) ? rest.shift() : id)).filter(Boolean), ...rest];
+}
+
 async function saveDraft() {
   if (saving) return;
   saving = true;
@@ -552,8 +560,7 @@ async function saveDraft() {
       ...visitFields(used),
       notes: $('#edit-notes').value.trim(),
       status,
-      // removed categories stay with the place, unseen
-      categories: [...draftCats, ...(draft.categories || []).filter((id) => !category(id))],
+      categories: withUnseen(draftCats, draft.categories || []),
       coverPhotoId: coverId(),
     });
     // from here on a retried save updates this place instead of creating another
@@ -1163,7 +1170,7 @@ function renderFilter() {
     const ids = (p.categories || []).filter((id) => category(id));
     (ids.length ? ids : [NONE]).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
   });
-  const rows = [...CATEGORIES.map((c) => ({ ...c, label: catLabel(c) })),
+  const rows = [...activeCats().map((c) => ({ ...c, label: catLabel(c) })),
     { ...NO_CATEGORY, id: NONE, label: t('no_category') }];
   const statusRows = [{ id: '_visited', icon: '●', color: '#1e6fd9', label: t('status_visited') },
     { id: '_wish', icon: '★', color: '#2e9e4f', label: t('status_wish') }];
@@ -1355,7 +1362,7 @@ export async function initDiary(theMap, theBanner) {
   $('#btn-filter').addEventListener('click', openFilter);
   $('#btn-filter-all').addEventListener('click', () => { hiddenCats.clear(); year = ''; saveHidden(); refresh(); });
   $('#btn-filter-none').addEventListener('click', () => {
-    CATEGORIES.forEach((c) => hiddenCats.add(c.id));
+    activeCats().forEach((c) => hiddenCats.add(c.id));
     hiddenCats.add(NONE);
     saveHidden();
     refresh();
@@ -1483,9 +1490,16 @@ export function reload(imported) {
   if (imported === true) {
     tripOnMap = null;
     year = '';
-    unhide({ status: 'visited', categories: CATEGORIES.map((c) => c.id) });
+    unhide({ status: 'visited', categories: activeCats().map((c) => c.id) });
     unhide({ status: 'visited' });
   }
+  return refresh();
+}
+
+// A category was switched on or off in the settings: the filter lets it through.
+export function categorySwitched(id) {
+  hiddenCats.delete(id);
+  saveHidden();
   return refresh();
 }
 

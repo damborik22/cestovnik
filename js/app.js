@@ -5,8 +5,9 @@ import { applyI18n, getLang, setLang, t } from './i18n.js';
 import { settings, saveSettings } from './settings.js';
 import { initMap, applyTiles, locate, MAPSETS, layerLabel, currentMapset } from './map.js';
 import { hasFiles, usedBytes, pickBackups } from './files.js';
-import { moveOriginalsToFiles, saveCopy } from './store.js';
-import { initDiary, rerender, reload, checkPhotos } from './diary.js';
+import { moveOriginalsToFiles, saveCopy, allPlaces } from './store.js';
+import { CATEGORIES, isCatOn, switchCat, catLabel, catStyle, catIcon } from './categories.js';
+import { initDiary, categorySwitched, rerender, reload, checkPhotos } from './diary.js';
 import { initBulk } from './bulk.js';
 import { initUnplaced } from './unplaced.js';
 import { initAlbum } from './album.js';
@@ -15,7 +16,7 @@ import { renderGuide } from './guide.js';
 import { offlineReady, status as offlineStatus, download as downloadMap, cancelDownload, downloading, deleteOfflineMap, moveMapToFile } from './offline.js';
 import { prepareBackup, restoreBackup, shareFile, dropPart, lastBackup, markBackedUp, backupOverdue } from './backup.js';
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -378,7 +379,29 @@ $('#btn-offline-del').addEventListener('click', async () => {
   renderOfflineInfo();
 });
 
+// The number says how many places carry the category, also when it is off.
+async function renderCatSettings() {
+  const places = await allPlaces();
+  $('#cats-summary').textContent = t('cats_on', CATEGORIES.filter(isCatOn).length, CATEGORIES.length);
+  $('#cats-list').innerHTML = CATEGORIES.map((c) => `
+    <button type="button" class="filter-row${isCatOn(c) ? ' on' : ''}" role="switch" aria-checked="${isCatOn(c)}" data-id="${c.id}" style="${catStyle(c)}">
+      <i class="f-dot"></i><span class="f-label">${catIcon(c)} ${catLabel(c)}</span>
+      <small>${places.filter((p) => p.categories?.includes(c.id)).length || ''}</small><span class="switch"></span>
+    </button>`).join('');
+}
+
+$('#cats-list').addEventListener('click', async (e) => {
+  const id = e.target.closest('.filter-row')?.dataset.id;
+  const c = CATEGORIES.find((x) => x.id === id);
+  if (!c) return;
+  switchCat(c, !isCatOn(c));
+  await categorySwitched(id);
+  await renderCatSettings();
+});
+
 function openSettings() {
+  $('#cats-more').open = false;
+  renderCatSettings().catch((e) => console.warn('categories', e));
   renderBackupInfo();
   renderOfflineInfo();
   $('#input-key').value = settings.mapyKey;
@@ -389,7 +412,7 @@ function openSettings() {
 }
 
 document.querySelectorAll('#seg-lang button').forEach((b) => {
-  b.addEventListener('click', () => { setLang(b.dataset.lang); renderLangSeg(); rerender(); });
+  b.addEventListener('click', () => { setLang(b.dataset.lang); renderLangSeg(); renderCatSettings(); rerender(); });
 });
 
 $('#btn-save-settings').addEventListener('click', () => {

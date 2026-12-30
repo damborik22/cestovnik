@@ -1,8 +1,10 @@
 // Place categories. A place can have several; the first one chosen is the
 // main one and gives the pin its colour. Ids are stored, so never rename them.
-// 'experience' (Zážitky) was removed in 0.13.0: places may still carry it, it is
-// ignored and must not be used for anything else.
+// Each can be switched on and off in the settings; the optional ones start off.
+// One that is off stays stored with its places but is not seen anywhere, as if
+// they didn't have it, until it is switched on again.
 import { getLang } from './i18n.js';
+import { settings, saveSettings } from './settings.js';
 
 // There is no yellow duck emoji. Plain-text menus show the chick instead.
 const DUCK = '<svg class="cat-svg" viewBox="0 0 24 24" aria-hidden="true">'
@@ -21,13 +23,32 @@ export const CATEGORIES = [
   { id: 'water', icon: '💧', color: '#0c8599', cs: 'Voda a koupání', en: 'Water & swimming' },
   { id: 'kids', icon: '🐤', svg: DUCK, color: '#d05353', cs: 'Pro děti', en: 'For kids' },
   { id: 'stay', icon: '🛏️', color: '#9b9b9b', cs: 'Ubytování', en: 'Accommodation' },
+  { id: 'sport', icon: '⚽', color: '#2f4b9c', cs: 'Sport', en: 'Sport', optional: true },
+  { id: 'experience', icon: '🎡', color: '#7b2cbf', cs: 'Zážitky', en: 'Experiences', optional: true },
+  { id: 'church', icon: '✝️', color: '#8a5a3c', cs: 'Kostely', en: 'Churches', optional: true },
+  { id: 'military', icon: '🪖', color: '#5c6b2f', cs: 'Vojenská historie', en: 'Military history', optional: true },
+  { id: 'zoo', icon: '🦁', color: '#f4d35e', cs: 'Zoo', en: 'Zoos', optional: true },
+  { id: 'cave', icon: '🦇', color: '#5b6470', cs: 'Jeskyně a skály', en: 'Caves & rocks', optional: true },
+  { id: 'drinks', icon: '🍷', color: '#7a1f3d', cs: 'Víno a pivo', en: 'Wine & beer', optional: true },
+  { id: 'spa', icon: '🧖', color: '#7fd8c4', cs: 'Lázně a wellness', en: 'Spas & wellness', optional: true },
+  { id: 'abandoned', icon: '👻', color: '#343a46', cs: 'Opuštěná místa', en: 'Abandoned places', optional: true },
+  { id: 'event', icon: '🎪', color: '#e64fd0', cs: 'Akce a festivaly', en: 'Events & festivals', optional: true },
 ];
 
 export const NO_CATEGORY = { id: '_none', icon: '●', color: '#4c9775' };
 
 const BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 
-export function category(id) { return BY_ID.get(id) || null; }
+// settings.categories holds only what the user has switched: { id: true/false }
+export const isCatOn = (c) => settings.categories?.[c.id] ?? !c.optional;
+export function switchCat(c, on) { saveSettings({ categories: { ...settings.categories, [c.id]: on } }); }
+export const activeCats = () => CATEGORIES.filter(isCatOn);
+
+// null for one that is unknown or switched off
+export function category(id) {
+  const c = BY_ID.get(id);
+  return c && isCatOn(c) ? c : null;
+}
 
 // for HTML; in plain text use c.icon
 export const catIcon = (c) => c.svg || c.icon;
